@@ -22,6 +22,24 @@ struct Star {
 }
 #[mod_api::horizon_mod]
 impl Hooks for Star {
+    fn item_tooltip(&self, h: &dyn ClientHost, e: &mut ItemTooltipEvent<'_>) {
+        if e.stack.item().id(h) != rules::ID || e.stack.components().is_some_and(|c|
+            c.as_nbt().contains_key(&"minecraft:custom_name".into())) {
+            return;
+        }
+        let Some((title, _)) = e.lines.first_mut() else { return };
+        let Some(name) = h.translate("item.lolipickaxe.loli_pickaxe") else { return };
+        let palette = ["light_purple", "aqua", "gold", "yellow", "red", "blue"];
+        let phase = (h.millis() / 85) as usize;
+        let mut animated = Text::literal("");
+        for (index, ch) in name.chars().enumerate() {
+            let mut glyph = Text::literal(ch.to_string());
+            glyph.style.bold = Some(true);
+            glyph.style.color = Some(palette[(phase + index * 2) % palette.len()].into());
+            animated = animated.append(glyph);
+        }
+        *title = animated;
+    }
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let item = r.item_key(rules::ID);
         let _ = self.key.set(item);

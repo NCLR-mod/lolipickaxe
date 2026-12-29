@@ -57,11 +57,11 @@ pub fn activate(side: HostSide, uuid: u128, hand: Hand, block: bool) -> Option<I
     } else {
         let _ = p.set_item_cooldown(h,rules::ID,20);
         let count = power::sweep(h,p,rules::SWEEP);
-        if let (Some(level), Some(at)) = (p.level(h),p.entity().position(h)) {
-            let _ = level.play_sound(h,"minecraft:block.amethyst_block.chime",at,SoundSource::Players,1.,1.4);
-        }
         Text::translate("loli.hit",vec![Text::literal(count.to_string())])
     };
+    if let (Some(level), Some(at)) = (p.level(h),p.entity().position(h)) {
+        let _ = level.play_sound(h,"minecraft:entity.experience_orb.pickup",at,SoundSource::Players,1.,1.25);
+    }
     let _ = p.action_bar(h,msg);
     Some(InteractionResult::Consume)
 }

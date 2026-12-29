@@ -1,5 +1,6 @@
 {
-  "item.lolipickaxe.loli_pickaxe": "Loli Pickaxe · Starfall",
+  "item.lolipickaxe.loli_pickaxe": "Loli Pickaxe",
+  "itemGroup.lolipickaxe.main": "Loli Pickaxe",
   "loli.guard": "Carry for protection, flight and recovery",
   "loli.use": "Use to sweep | Sneak + use air to change mining size",
   "loli.auto": "Sneak + use block for vault and defense",

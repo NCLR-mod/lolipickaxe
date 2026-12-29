@@ -1,12 +1,40 @@
 use super::*;
 
 #[derive(Default,Copy,Clone)]
-pub struct Mode { pub radius: i32, pub guard: bool }
+pub struct Mode {
+    pub radius: i32,
+    pub guard: bool,
+    pub furnace: bool,
+    pub collect: bool,
+    pub dry: bool,
+    pub guard_range: i32,
+    pub counter: bool,
+}
 
 fn data(stack: &ItemStack) -> Compound {
     match stack.components().and_then(|c| c.as_nbt().get(&"minecraft:custom_data".into())) {
         Some(Tag::Compound(d)) => d.clone(), _ => Compound::default(),
     }
+}
+
+pub fn exclusions(tool: &ItemStack) -> Compound {
+    match data(tool).get(&"lolipickaxe:excluded".into()) {
+        Some(Tag::Compound(ids)) => ids.clone(),
+        _ => Compound::default(),
+    }
+}
+
+pub fn toggle_filter(tool: &mut ItemStack, id: &str) -> Option<bool> {
+    let mut ids = exclusions(tool);
+    let excluded = ids.remove(&id.into()).is_none();
+    if excluded {
+        if ids.len()>=81 || id==rules::ID {return None}
+        ids.insert(id.into(),Tag::Int(1));
+    }
+    let mut d = data(tool);
+    d.insert("lolipickaxe:excluded".into(),Tag::Compound(ids));
+    tool.apply_components(&[("minecraft:custom_data".into(),Tag::Compound(d))].into()).ok()?;
+    Some(excluded)
 }
 
 impl Mode {
@@ -15,12 +43,32 @@ impl Mode {
         let radius = match d.get(&"lolipickaxe:radius".into()) {
             Some(Tag::Int(r)) => (*r).clamp(0,rules::MAX_RADIUS), _ => 0
         };
-        Self { radius, guard: matches!(d.get(&"lolipickaxe:guard".into()),Some(Tag::Int(1))) }
+        let flag = |key: &str, default| match d.get(&key.into()) {
+            Some(Tag::Int(v)) => *v != 0,
+            _ => default,
+        };
+        Self {
+            radius,
+            guard: flag("lolipickaxe:guard",false),
+            furnace: flag("lolipickaxe:furnace",true),
+            collect: flag("lolipickaxe:collect",true),
+            dry: flag("lolipickaxe:dry",false),
+            counter: flag("lolipickaxe:counter",true),
+            guard_range: match d.get(&"lolipickaxe:range".into()) {
+                Some(Tag::Int(n)) => (*n).clamp(0,10),
+                _ => rules::GUARD as i32,
+            },
+        }
     }
     pub fn save(self, stack: &mut ItemStack) -> bool {
         let mut d = data(stack);
         d.insert("lolipickaxe:radius".into(),Tag::Int(self.radius));
         d.insert("lolipickaxe:guard".into(),Tag::Int(self.guard as i32));
+        d.insert("lolipickaxe:furnace".into(),Tag::Int(self.furnace as i32));
+        d.insert("lolipickaxe:collect".into(),Tag::Int(self.collect as i32));
+        d.insert("lolipickaxe:dry".into(),Tag::Int(self.dry as i32));
+        d.insert("lolipickaxe:counter".into(),Tag::Int(self.counter as i32));
+        d.insert("lolipickaxe:range".into(),Tag::Int(self.guard_range));
         stack.apply_components(&[("minecraft:custom_data".into(),Tag::Compound(d))].into()).is_ok()
     }
     pub fn label(self) -> Text {

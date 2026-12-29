@@ -15,7 +15,7 @@ fn held(h: &dyn Host, p: PlayerRef) -> Option<ItemStack> {
 #[derive(Default)]
 struct Star {
     key: OnceLock<ItemKey>,
-    furnaces: OnceLock<Vec<(ItemKey,ItemKey)>>,
+    bonuses: OnceLock<HashMap<&'static str,ItemKey>>,
     protected: Mutex<HashMap<u32,u128>>,
     retaliation: Mutex<HashMap<u32,u32>>,
     queue: Mutex<mining::Queue>,
@@ -43,14 +43,13 @@ impl Hooks for Star {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let item = r.item_key(rules::ID);
         let _ = self.key.set(item);
-        let _ = self.furnaces.set(["minecraft:raw_iron","minecraft:raw_copper",
-            "minecraft:raw_gold","minecraft:ancient_debris"].into_iter()
-            .map(|raw|(r.item_key(raw),r.item_key(rules::smelt(raw).unwrap()))).collect());
+        let _ = self.bonuses.set(rules::BONUSES.iter().map(|&(_,id)|(id,r.item_key(id))).collect());
         r.item_part(item, Pick);
     }
     fn player_tick_post(&self, side: HostSide, e: &mut PlayerTickPostEvent) {
         let HostSide::Server(h) = side else {return};
         let p = e.player;
+        mining::flush(&self.queue,h,p);
         let id = p.entity().id();
         let Some(key) = self.key.get() else {return};
         let Some(bag) = p.inventory_slots(h) else {return};
@@ -68,14 +67,17 @@ impl Hooks for Star {
         power::restore(h,p);
         let counter = self.retaliation.lock().unwrap().remove(&id);
         if let Some(ent) = counter.and_then(|i|h.entity(i)) {
-            if let (Some(a),Some(b)) = (p.entity().position(h),ent.position(h)) {
+            if main.as_ref().or_else(||bag.iter().find(|(_,stack)|stack.item()==*key).map(|(_,s)|s))
+                .is_some_and(|tool|Mode::read(tool).counter)
+                && let (Some(a),Some(b)) = (p.entity().position(h),ent.position(h)) {
                 if rules::inside(a,b,64.) {power::strike(h,p,ent);}
             }
         }
-        if main.as_ref().is_some_and(|s|Mode::read(s).guard)
+        if let Some(mode) = main.as_ref().map(Mode::read)
+            && mode.guard && mode.guard_range>0
             && p.level(h).and_then(|level|level.game_time(h)).is_some_and(|t|t%5==0)
             && p.game_mode(h)!=Some(GameMode::Spectator) {
-            power::sweep(h,p,rules::GUARD);
+            power::sweep(h,p,f64::from(mode.guard_range));
         }
         mining::run(&self.queue,h,p);
     }
@@ -96,6 +98,9 @@ impl Hooks for Star {
             self.queue.lock().unwrap().forget(uuid);
         }
         self.retaliation.lock().unwrap().remove(&e.entity);
+    }
+    fn player_leaving(&self, h: &mut dyn ServerHost, e: &mut PlayerLeavingEvent<'_>) {
+        if let Some(player) = h.player(e.player) {mining::flush(&self.queue,h,player);}
     }
     fn player_logged_out(&self, _: &mut dyn ServerHost, e: &mut PlayerLoggedOutEvent<'_>) {
         vault::close(e.player,None);
@@ -120,7 +125,7 @@ impl Hooks for Star {
         let (Some(tool),Some(level)) = (held(h,p),p.level(h)) else { return Flow::Continue };
         if p.game_mode(h) != Some(GameMode::Survival) { return Flow::Continue }
         if let Some(drop) = mining::bedrock(h,p,level,e.pos) {
-            mining::deliver(h,p,level,e.pos,vec![drop]);
+            mining::deliver(h,p,level,e.pos,vec![drop],Mode::read(&tool).collect);
             self.queue.lock().unwrap().start(p.uuid(),level,e.pos,tool);
         }
         Flow::Cancel
@@ -132,19 +137,21 @@ impl Hooks for Star {
             self.queue.lock().unwrap().start(p.uuid(),level,e.pos,tool);
         }
     }
-    fn block_drops(&self, _: &dyn LevelHost, e: &mut BlockDropsEvent<'_>) -> Flow {
+    fn block_drops(&self, h: &dyn LevelHost, e: &mut BlockDropsEvent<'_>) -> Flow {
         let Some(uuid) = e.breaker else {return Flow::Continue};
-        if e.cancelled || e.block_entity.is_some() || e.tool.map(|t|t.item()).as_ref()!=self.key.get() {
+        if e.cancelled || e.tool.map(|t|t.item()).as_ref()!=self.key.get() {
             return Flow::Continue
         }
-        for drop in e.drops.iter_mut() {
-            if let Some(item) = self.furnaces.get()
-                .and_then(|pairs|pairs.iter().find(|(raw,_)| *raw==drop.stack.item()))
-                .and_then(|(_,k)|ItemStack::new(*k,drop.stack.count())) {
-                drop.stack = item;
-            }
+        let Some(tool) = e.tool else {return Flow::Continue};
+        let block = h.state_block(e.state);
+        if e.block_entity.is_some() && block!=Some("minecraft:spawner") {return Flow::Continue}
+        let pos = [e.pos.x,e.pos.y,e.pos.z];
+        if let Some(bonus) = block.and_then(rules::bonus)
+            .and_then(|id|self.bonuses.get()?.get(id))
+            .and_then(|key|ItemStack::new(*key,1)) {
+            e.drops.push(ItemDrop::new(bonus,pos.map(|n|f64::from(n)+0.5),[0.;3],10));
         }
-        self.queue.lock().unwrap().collect(uuid,e.drops);
+        self.queue.lock().unwrap().collect(uuid,pos,Mode::read(tool),e.drops);
         Flow::Continue
     }
 }

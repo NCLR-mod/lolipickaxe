@@ -27,8 +27,17 @@ pub extern "C" fn verify() -> i32 {
     if !inside([0.;3],[1024.,0.,0.],SWEEP) || inside([0.;3],[1024.,1.,0.],SWEEP)
         || inside([0.;3],[900.,900.,0.],SWEEP) {return 7}
     if !inside([1.,0.,0.],[4.,4.,0.],GUARD) || inside([0.;3],[0.,0.,5.01],GUARD) {return 8}
-    if smelt("minecraft:diamond")!=None || smelt("minecraft:raw_copper")!=Some("minecraft:copper_ingot")
-        || smelt("minecraft:ancient_debris")!=Some("minecraft:netherite_scrap") {return 9}
+    if bonus("minecraft:diamond_ore")!=Some("minecraft:diamond_block")
+        || bonus("minecraft:deepslate_iron_ore")!=Some("minecraft:iron_block")
+        || bonus("minecraft:ancient_debris")!=Some("minecraft:netherite_block")
+        || bonus("minecraft:diamond_block").is_some() || bonus("other:coal_ore").is_some()
+        || bonus("minecraft:nether_gold_ore").is_some() {return 9}
+    let rolls:std::collections::BTreeSet<_>=(0..4096).map(furnace_roll).collect();
+    if rolls!=(1..=33).collect() {return 13}
+    if furnace_yield(64,1,33,64)!=Some((2112,2112))
+        || furnace_yield(4,2,3,16)!=Some((12,24))
+        || furnace_yield(64,1,33,1).is_some() || furnace_yield(1,1,1,0).is_some()
+        || furnace_yield(u32::MAX,2,33,64).is_some() {return 14}
     if turn_page(0,45).is_some() || turn_page(179,53).is_some()
         || turn_page(0,52)!=Some(10) || turn_page(179,46)!=Some(169)
         || turn_page(8,46).is_some() || turn_page(170,52).is_some() {return 10}

@@ -100,6 +100,10 @@ fn show(h: &mut dyn ServerHost, p: PlayerRef, page: usize, window: Option<i32>) 
     }
     if page>0 {grid[45]=button(h,"minecraft:arrow","loli.prev");}
     if page>9 {grid[46]=button(h,"minecraft:spectral_arrow","loli.back10");}
+    grid[47]=button(h,"minecraft:furnace",if mode.furnace {"loli.hot"} else {"loli.cold"});
+    grid[48]=button(h,"minecraft:hopper",if mode.collect {"loli.store"} else {"loli.scatter"});
+    grid[50]=button(h,"minecraft:water_bucket",if mode.dry {"loli.dry"} else {"loli.wet"});
+    grid[51]=button(h,"minecraft:shield",if mode.counter {"loli.counter"} else {"loli.peace"});
     grid[49]=button(h,if mode.guard {"minecraft:lime_dye"} else {"minecraft:gray_dye"},
         if mode.guard {"loli.disable"} else {"loli.enable"});
     if page+10<rules::PAGES {grid[52]=button(h,"minecraft:spectral_arrow","loli.next10");}
@@ -134,11 +138,36 @@ pub fn click(h: &mut dyn ServerHost, e: &MenuClickedEvent) {
         if show(h,p,next,None).is_err() {h.close_menu(e.uuid);}
         return
     }
-    if e.slot==49 {
+    if e.mode==1 && let Some(slot) = rules::inventory(e.slot) {
+        let Some((_,sample)) = p.inventory_slots(h).unwrap_or_default().into_iter()
+            .find(|(i,_)|*i==slot) else {return};
+        let id = sample.item().id(h);
+        let label = match control::toggle_filter(&mut tool,&id) {
+            Some(excluded) if h.living(p.entity()).is_some_and(|l|
+                l.set_hand_item(h,Hand::Main,Some(tool)).unwrap_or(false)) => {
+                Text::translate(if excluded {"loli.exclude"} else {"loli.include"},vec![Text::literal(id)])
+            }
+            _ => Text::translate("loli.refused",vec![]),
+        };
+        let _ = p.action_bar(h,label);
+        return
+    }
+    if (47..=51).contains(&e.slot) {
         let mut mode = Mode::read(&tool);
-        mode.guard = !mode.guard;
+        match e.slot {
+            47 => mode.furnace = !mode.furnace,
+            48 => mode.collect = !mode.collect,
+            49 if e.button==1 => mode.guard_range = (mode.guard_range+1)%11,
+            49 => mode.guard = !mode.guard,
+            50 => mode.dry = !mode.dry,
+            51 => mode.counter = !mode.counter,
+            _ => return,
+        }
         if mode.save(&mut tool) {
             if let Some(l)=h.living(p.entity()) {let _=l.set_hand_item(h,Hand::Main,Some(tool));}
+            if e.slot==49 {
+                let _=p.action_bar(h,Text::translate("loli.range",vec![Text::literal(mode.guard_range.to_string())]));
+            }
         }
     } else if (0..45).contains(&e.slot) || rules::inventory(e.slot).is_some() {
         let committed = h.transaction(|h,_| {

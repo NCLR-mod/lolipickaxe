@@ -13,11 +13,13 @@ pub struct Task {
 pub struct Queue {
     jobs: HashMap<u128,Task>,
     running: HashSet<u128>,
-    drops: HashMap<u128,Vec<ItemStack>>,
+    drops: HashMap<u128,Vec<Batch>>,
+    centers: HashMap<u128,Vec<Batch>>,
 }
 
 impl Queue {
     pub fn forget(&mut self, uuid: u128) {
+        self.centers.remove(&uuid);
         self.jobs.remove(&uuid);
         self.running.remove(&uuid);
         self.drops.remove(&uuid);
@@ -28,10 +30,12 @@ impl Queue {
         if radius == 0 {return}
         self.jobs.insert(p,Task { level,origin,stack,todo:rules::cube(origin,radius),mined:0 });
     }
-    pub fn collect(&mut self, p: u128, drops: &mut Vec<ItemDrop>) {
-        if self.running.contains(&p) {
-            self.drops.entry(p).or_default().extend(drops.drain(..).map(|d|d.stack));
-        }
+    pub fn collect(&mut self, p: u128, pos: [i32;3], mode: Mode, drops: &mut Vec<ItemDrop>) {
+        if drops.is_empty() || (!mode.furnace && !mode.collect) {return}
+        let target = if self.running.contains(&p) {&mut self.drops} else {&mut self.centers};
+        target.entry(p).or_default().push(Batch {
+            pos, mode, items:drops.drain(..).map(|d|d.stack).collect()
+        });
     }
 }
 
@@ -48,10 +52,77 @@ pub fn bedrock(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, pos: [i32;
     Some(stack)
 }
 
-pub fn deliver(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, origin: [i32;3], drops: Vec<ItemStack>) {
-    if drops.is_empty() || vault::gather(h,p,&drops).is_ok() { return }
+struct Batch {
+    pos: [i32;3],
+    mode: Mode,
+    items: Vec<ItemStack>,
+}
+
+// The block drop callback has a read-only level view. Resolve recipes on the
+// next player tick for the center, or immediately after each area batch.
+pub fn flush(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
+    let Some(level) = p.level(h) else {return};
+    let batches = q.lock().unwrap().centers.remove(&p.uuid()).unwrap_or_default();
+    for batch in batches {
+        let pos = batch.pos;
+        let collect = batch.mode.collect;
+        let mut items = Vec::new();
+        process(h,p,level,batch,&mut items);
+        deliver(h,p,level,pos,items,collect);
+    }
+}
+
+fn process(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, batch: Batch, out: &mut Vec<ItemStack>) {
+    let Ok(kind) = Identifier::parse("minecraft:smelting") else {out.extend(batch.items);return};
+    let mut seed = level.game_time(h).unwrap_or_default() as u64 ^ p.uuid() as u64;
+    for axis in batch.pos {seed = seed.rotate_left(21) ^ axis as u64;}
+    let mut xp = 0u32;
+    for stack in batch.items {
+        if !batch.mode.furnace {out.push(stack);continue}
+        let mut one = stack.clone();
+        let _ = one.set_count(1);
+        let Some(recipe) = level.recipe_for(h,&kind,&RecipeInput::Single(one)).ok().flatten()
+            else {out.push(stack);continue};
+        let mut result = recipe.output;
+        let Some(max) = h.max_stack_size(result.item()).filter(|n|*n>0)
+            else {out.push(stack);continue};
+        seed = seed.wrapping_add(0x9e3779b97f4a7c15);
+        let Some((units,mut left)) = rules::furnace_yield(
+            stack.count(),result.count(),rules::furnace_roll(seed),max
+        ) else {out.push(stack);continue};
+        let start = out.len();
+        while left>0 {
+            let take = left.min(max);
+            if result.set_count(take).is_err() {break}
+            out.push(result.clone());
+            left -= take;
+        }
+        if left>0 {
+            out.truncate(start);
+            out.push(stack);
+        } else {
+            xp = xp.saturating_add((recipe.experience * units as f32) as u32);
+        }
+    }
+    if xp>0 {let _ = p.give_experience_points(h,xp);}
+}
+
+pub fn deliver(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, origin: [i32;3], drops: Vec<ItemStack>, collect: bool) {
+    if drops.is_empty() {return}
+    let mut drops = drops;
+    if collect {
+        let excluded = held(h,p).map(|tool|control::exclusions(&tool)).unwrap_or_default();
+        if !excluded.is_empty() {
+            drops.retain(|stack| {
+                let id = stack.item().id(h);
+                if !excluded.contains_key(&id.as_str().into()) {return true}
+                level.pop_resource(h,origin,stack.clone()).is_err()
+            });
+        }
+        if vault::gather(h,p,&drops).is_ok() {return}
+    }
     for stack in drops {
-        if p.give_stack(h,stack.clone()).is_err() {
+        if !collect || p.give_stack(h,stack.clone()).is_err() {
             let _ = level.pop_resource(h,origin,stack);
         }
     }
@@ -67,14 +138,16 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
     // Do not hold the lock while the host dispatches nested break/drop hooks.
     q.lock().unwrap().running.insert(uuid);
     let mut collected = Vec::new();
+    let mode = Mode::read(&job.stack);
     for _ in 0..rules::BUDGET {
         let Some(pos) = job.todo.pop() else {break};
         if !job.level.is_loaded(h,pos) {continue}
         let Some(st) = job.level.block_state(h,pos) else {continue};
+        if mode.dry && h.state_fluid_state(st).is_some_and(|fluid|fluid.amount>0) {continue}
         let id = st.block().id(h);
         if matches!(id.as_str(),"minecraft:air"|"minecraft:cave_air"|"minecraft:void_air"|
             "minecraft:water"|"minecraft:lava"|"minecraft:fire"|"minecraft:soul_fire")
-            || h.block_entity(job.level,pos).is_some()
+            || (id!="minecraft:spawner" && h.block_entity(job.level,pos).is_some())
             || !rules::can_mine(&id,h.block_states().destroy_speed(st)) {continue}
         if id == rules::BEDROCK {
             if let Some(drop) = bedrock(h,p,job.level,pos) {
@@ -88,8 +161,8 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
         state.running.remove(&uuid);
         state.drops.remove(&uuid).unwrap_or_default()
     };
-    collected.extend(drops);
-    deliver(h,p,job.level,job.origin,collected);
+    for batch in drops {process(h,p,job.level,batch,&mut collected);}
+    deliver(h,p,job.level,job.origin,collected,mode.collect);
     if job.todo.is_empty() {
         let _ = p.action_bar(h,Text::translate("loli.mined",vec![Text::literal(job.mined.to_string())]));
     } else {

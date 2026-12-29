@@ -54,12 +54,40 @@ pub fn cube(origin: [i32;3], radius: i32) -> Vec<[i32;3]> {
     out
 }
 
-pub fn smelt(id: &str) -> Option<&'static str> {
-    match id {
-        "minecraft:raw_iron" => Some("minecraft:iron_ingot"),
-        "minecraft:raw_gold" => Some("minecraft:gold_ingot"),
-        "minecraft:raw_copper" => Some("minecraft:copper_ingot"),
-        "minecraft:ancient_debris" => Some("minecraft:netherite_scrap"),
-        _ => None
-    }
+pub const BONUSES: &[(&str,&str)] = &[
+    ("spawner","minecraft:spawner"),
+    ("coal_ore","minecraft:coal_block"),
+    ("iron_ore","minecraft:iron_block"),
+    ("gold_ore","minecraft:gold_block"),
+    ("diamond_ore","minecraft:diamond_block"),
+    ("copper_ore","minecraft:copper_block"),
+    ("lapis_ore","minecraft:lapis_block"),
+    ("redstone_ore","minecraft:redstone_block"),
+    ("emerald_ore","minecraft:emerald_block"),
+    ("nether_quartz_ore","minecraft:quartz_block"),
+    ("ancient_debris","minecraft:netherite_block"),
+];
+
+pub fn bonus(id: &str) -> Option<&'static str> {
+    let path = id.strip_prefix("minecraft:")?;
+    let key = match path.strip_prefix("deepslate_") {
+        Some(ore) if ore.ends_with("_ore") && !ore.starts_with("nether_") => ore,
+        Some(_) => return None,
+        None => path,
+    };
+    BONUSES.iter().find(|(ore,_)|*ore==key).map(|(_,item)|*item)
+}
+
+// Bound the number of output slots a single third-party recipe can allocate.
+pub fn furnace_yield(count: u32, per_unit: u32, roll: u32, limit: u32) -> Option<(u32,u32)> {
+    let units = count.checked_mul(roll)?;
+    let total = units.checked_mul(per_unit)?;
+    if limit==0 || total==0 || total.div_ceil(limit)>128 {return None}
+    Some((units,total))
+}
+
+pub fn furnace_roll(mut seed: u64) -> u32 {
+    seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    seed = (seed ^ (seed >> 27)).wrapping_mul(0x94d049bb133111eb);
+    ((seed ^ (seed >> 31)) % 34).max(1) as u32
 }

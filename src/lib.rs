@@ -114,6 +114,17 @@ impl Hooks for Star {
         if let Some(ent) = h.entity(e.entity as u32) {power::strike(h,p,ent);}
         Flow::Cancel
     }
+    fn left_click_block(&self, h: &mut dyn ServerHost, e: &mut LeftClickBlockEvent) -> Flow {
+        if e.cancelled || e.state.block().id(h) != rules::BEDROCK { return Flow::Continue }
+        let Some(p) = h.players().acting_player() else { return Flow::Continue };
+        let (Some(tool),Some(level)) = (held(h,p),p.level(h)) else { return Flow::Continue };
+        if p.game_mode(h) != Some(GameMode::Survival) { return Flow::Continue }
+        if let Some(drop) = mining::bedrock(h,p,level,e.pos) {
+            mining::deliver(h,p,level,e.pos,vec![drop]);
+            self.queue.lock().unwrap().start(p.uuid(),level,e.pos,tool);
+        }
+        Flow::Cancel
+    }
     fn player_destroyed_block(&self, h: &mut dyn ServerHost, e: &mut PlayerDestroyedBlockEvent) {
         let Some(p) = h.players().acting_player() else {return};
         if p.game_mode(h)!=Some(GameMode::Survival) || e.block_entity.is_some() {return}

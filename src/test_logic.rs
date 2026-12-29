@@ -36,5 +36,8 @@ pub extern "C" fn verify() -> i32 {
     if slots.len()!=36 || inventory(54)!=Some(9) || inventory(80)!=Some(35)
         || inventory(81)!=Some(0) || inventory(89)!=Some(8) || inventory(90).is_some()
         || inventory(53).is_some() || CAPACITY!=8100 {return 11}
+    if !can_mine("minecraft:bedrock",Some(-1.)) || !can_mine("minecraft:bedrock",None)
+        || can_mine("minecraft:barrier",Some(-1.)) || can_mine("minecraft:end_portal_frame",Some(-1.))
+        || can_mine("test:bedrock",Some(-1.)) || !can_mine("minecraft:stone",Some(1.5)) {return 12}
     0
 }

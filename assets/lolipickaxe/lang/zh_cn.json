@@ -1,7 +1,7 @@
 {
   "item.lolipickaxe.loli_pickaxe": "氪金萝莉",
   "itemGroup.lolipickaxe.main": "氪金萝莉",
-  "loli.guard": "随身护体 · 飞行 · 自动恢复",
+  "loli.guard": "随身护体 · 飞行 · 自动恢复 · 可采集基岩",
   "loli.use": "右键清怪  |  潜行右键空气切换挖掘范围",
   "loli.auto": "潜行右键方块打开仓库和自动防卫设置",
   "loli.vault": "星辉仓库  %s / 180",

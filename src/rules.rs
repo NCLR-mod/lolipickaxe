@@ -1,4 +1,9 @@
 pub const ID: &str = "lolipickaxe:loli_pickaxe";
+pub const BEDROCK: &str = "minecraft:bedrock";
+
+pub fn can_mine(id: &str, speed: Option<f32>) -> bool {
+    id == BEDROCK || speed.is_some_and(|v| v > 0. && v.is_finite())
+}
 pub const MAX_RADIUS: i32 = 5;
 pub const SWEEP: f64 = 1024.0;
 pub const GUARD: f64 = 5.0;

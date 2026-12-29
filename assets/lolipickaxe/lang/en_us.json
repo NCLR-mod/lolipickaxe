@@ -1,7 +1,7 @@
 {
   "item.lolipickaxe.loli_pickaxe": "Loli Pickaxe",
   "itemGroup.lolipickaxe.main": "Loli Pickaxe",
-  "loli.guard": "Carry for protection, flight and recovery",
+  "loli.guard": "Protection · Flight · Recovery · Mines bedrock",
   "loli.use": "Use to sweep | Sneak + use air to change mining size",
   "loli.auto": "Sneak + use block for vault and defense",
   "loli.vault": "Star Vault  %s / 180",

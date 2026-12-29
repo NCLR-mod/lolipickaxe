@@ -5,7 +5,7 @@ mod power;
 mod mining;
 mod vault;
 use control::Mode;
-use std::{collections::HashMap,sync::{Mutex,OnceLock}};
+use std::{collections::{HashMap,HashSet},sync::{Mutex,OnceLock}};
 
 fn mining_tool(h: &dyn Host, p: PlayerRef) -> Option<ItemStack> {
     h.living(p.entity())?.equipment(h,EquipmentSlot::MainHand)
@@ -20,6 +20,7 @@ fn held(h: &dyn Host, p: PlayerRef) -> Option<ItemStack> {
 #[derive(Default)]
 struct Star {
     tools: OnceLock<Vec<ItemKey>>,
+    recipe_books: Mutex<HashSet<u128>>,
     bonuses: OnceLock<HashMap<&'static str,ItemKey>>,
     protected: Mutex<HashMap<u32,u128>>,
     retaliation: Mutex<HashMap<u32,u32>>,
@@ -54,6 +55,13 @@ impl Hooks for Star {
     fn player_tick_post(&self, side: HostSide, e: &mut PlayerTickPostEvent) {
         let HostSide::Server(h) = side else {return};
         let p = e.player;
+        // Each shaped recipe has the same resource ID as its output.
+        // Run before inventory checks so empty-handed players get the whole route.
+        let uuid = p.uuid();
+        if !self.recipe_books.lock().unwrap().contains(&uuid)
+            && p.award_recipes(h,&rules::TOOLS).is_some() {
+            self.recipe_books.lock().unwrap().insert(uuid);
+        }
         mining::flush(&self.queue,h,p);
         let id = p.entity().id();
         let Some(key) = self.tools.get().and_then(|keys|keys.last()) else {return};
@@ -108,6 +116,7 @@ impl Hooks for Star {
         if let Some(player) = h.player(e.player) {mining::flush(&self.queue,h,player);}
     }
     fn player_logged_out(&self, _: &mut dyn ServerHost, e: &mut PlayerLoggedOutEvent<'_>) {
+        self.recipe_books.lock().unwrap().remove(&e.player);
         vault::close(e.player,None);
         self.queue.lock().unwrap().forget(e.player);
         self.protected.lock().unwrap().retain(|_,uuid| *uuid!=e.player);

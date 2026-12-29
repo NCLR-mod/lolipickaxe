@@ -1,0 +1,166 @@
+use super::*;
+use std::sync::LazyLock;
+
+const SAVE: &str = "lolipickaxe:star_vault_v1";
+type ResultOf<T> = Result<T,()>;
+type View = (i32, usize);
+static OPEN: LazyLock<Mutex<HashMap<u128,View>>> = LazyLock::new(Default::default);
+
+fn child(root: &Compound, name: &str) -> ResultOf<Compound> {
+    match root.get(&name.into()) {
+        None => Ok(Compound::default()),
+        Some(Tag::Compound(d)) => Ok(d.clone()),
+        _ => Err(()),
+    }
+}
+fn read(h: &dyn Host, p: PlayerRef) -> ResultOf<Compound> {
+    let root = p.persistent_data(h).ok_or(())?;
+    child(&child(&root,"PlayerPersisted")?,SAVE)
+}
+fn save(h: &mut dyn ServerHost, p: PlayerRef, items: Compound) -> ResultOf<()> {
+    let mut root = p.persistent_data(h).ok_or(())?;
+    let mut saved = child(&root,"PlayerPersisted")?;
+    saved.insert(SAVE.into(),Tag::Compound(items));
+    root.insert("PlayerPersisted".into(),Tag::Compound(saved));
+    p.set_persistent_data(h,root).map_err(|_|())
+}
+fn get(h: &dyn Host, items: &Compound, i: usize) -> ResultOf<Option<ItemStack>> {
+    match items.get(&i.to_string().as_str().into()) {
+        None => Ok(None),
+        Some(Tag::Compound(nbt)) => ItemStack::from_nbt(h,nbt).map(Some).ok_or(()),
+        _ => Err(()),
+    }
+}
+fn put(h: &dyn Host, items: &mut Compound, i: usize, stack: Option<ItemStack>) -> ResultOf<()> {
+    let key = i.to_string();
+    if let Some(s) = stack {
+        let n = s.to_nbt(h).ok_or(())?;
+        if format!("{n:?}").len() > 32768 {return Err(())}
+        items.insert(key.as_str().into(),Tag::Compound(n));
+    } else {
+        items.remove(&key.as_str().into());
+    }
+    Ok(())
+}
+
+// Work on an uncommitted copy. Only report success after the entire batch fits.
+fn deposit(h: &dyn Host, items: &mut Compound, stack: &ItemStack, start: usize) -> ResultOf<()> {
+    if stack.item().id(h)==rules::ID {return Err(())}
+    let max = h.max_stack_size(stack.item()).filter(|n|*n>0).ok_or(())?;
+    let mut left = stack.count();
+    let mut empty = None;
+    for offset in 0..rules::CAPACITY {
+        let i = (start+offset)%rules::CAPACITY;
+        let Some(mut old) = get(h,items,i)? else {
+            empty = Some(i);
+            break
+        };
+        if !old.is_stackable_with(stack) || old.count()>=max {continue}
+        let moved = (max-old.count()).min(left);
+        old.grow(moved).map_err(|_|())?;
+        put(h,items,i,Some(old))?;
+        left -= moved;
+        if left==0 {return Ok(())}
+    }
+    let mut extra = stack.clone();
+    if left>max {return Err(())}
+    extra.set_count(left).map_err(|_|())?;
+    put(h,items,empty.ok_or(())?,Some(extra))
+}
+
+pub fn gather(h: &mut dyn ServerHost, p: PlayerRef, drops: &[ItemStack]) -> ResultOf<()> {
+    if drops.is_empty() {return Ok(())}
+    if OPEN.lock().unwrap().contains_key(&p.uuid()) {return Err(())}
+    let mut items = read(h,p)?;
+    let mut pending = Vec::<ItemStack>::new();
+    for s in drops {
+        let max = h.max_stack_size(s.item()).ok_or(())?;
+        if let Some(old) = pending.iter_mut().find(|v| v.is_stackable_with(s)
+            && v.count().saturating_add(s.count())<=max) {
+            old.grow(s.count()).map_err(|_|())?;
+        } else {pending.push(s.clone())}
+    }
+    for stack in pending { deposit(h,&mut items,&stack,0)?; }
+    save(h,p,items)
+}
+
+fn button(h: &dyn Host, id: &str, key: &str) -> Option<ItemStack> {
+    let mut s = ItemStack::new(h.item_key(&Identifier::parse(id).ok()?)?,1)?;
+    let name = [("translate".into(),Tag::String(key.into()))].into();
+    let _ = s.apply_components(&[("minecraft:item_name".into(),Tag::Compound(name))].into());
+    Some(s)
+}
+
+fn show(h: &mut dyn ServerHost, p: PlayerRef, page: usize, window: Option<i32>) -> ResultOf<()> {
+    let mode = Mode::read(&held(h,p).ok_or(())?);
+    let items = read(h,p)?;
+    let mut grid = vec![None;54];
+    for (i,icon) in grid[..rules::PAGE].iter_mut().enumerate() {
+        *icon = get(h,&items,page*rules::PAGE+i)?;
+    }
+    if page>0 {grid[45]=button(h,"minecraft:arrow","loli.prev");}
+    if page>9 {grid[46]=button(h,"minecraft:spectral_arrow","loli.back10");}
+    grid[49]=button(h,if mode.guard {"minecraft:lime_dye"} else {"minecraft:gray_dye"},
+        if mode.guard {"loli.disable"} else {"loli.enable"});
+    if page+10<rules::PAGES {grid[52]=button(h,"minecraft:spectral_arrow","loli.next10");}
+    if page+1<rules::PAGES {grid[53]=button(h,"minecraft:arrow","loli.next");}
+    let title = Text::translate("loli.vault",vec![Text::literal((page+1).to_string())]);
+    let id = if let Some(w)=window {
+        h.menu_set_items(p.uuid(),w,grid).map_err(|_|())?;
+        w
+    } else {
+        h.open_menu(p.uuid(),6,title,grid,MenuReplace::InPlace).map_err(|_|())?.ok_or(())?
+    };
+    OPEN.lock().unwrap().insert(p.uuid(),(id,page));
+    Ok(())
+}
+
+pub fn open(h: &mut dyn ServerHost, p: PlayerRef) -> ResultOf<()> {
+    show(h,p,0,None)
+}
+pub fn close(uuid: u128, window: Option<i32>) {
+    let mut active = OPEN.lock().unwrap();
+    if active.get(&uuid).is_some_and(|v|window.is_none_or(|w|w==v.0)) {active.remove(&uuid);}
+}
+
+pub fn click(h: &mut dyn ServerHost, e: &MenuClickedEvent) {
+    let Some((window,page)) = OPEN.lock().unwrap().get(&e.uuid).copied() else {return};
+    if window!=e.window || h.menu(e.uuid,window).is_none() {return}
+    let Some(p) = h.player(e.uuid) else {return};
+    let Some(mut tool) = held(h,p) else {h.close_menu(e.uuid);return};
+    if !matches!(e.mode,0|1) || !matches!(e.button,0|1)
+        || !matches!(p.game_mode(h),Some(GameMode::Survival|GameMode::Adventure|GameMode::Creative)) {return}
+    if let Some(next) = rules::turn_page(page,e.slot) {
+        if show(h,p,next,None).is_err() {h.close_menu(e.uuid);}
+        return
+    }
+    if e.slot==49 {
+        let mut mode = Mode::read(&tool);
+        mode.guard = !mode.guard;
+        if mode.save(&mut tool) {
+            if let Some(l)=h.living(p.entity()) {let _=l.set_hand_item(h,Hand::Main,Some(tool));}
+        }
+    } else if (0..45).contains(&e.slot) || rules::inventory(e.slot).is_some() {
+        let committed = h.transaction(|h,_| {
+            let mut items = read(h,p)?;
+            if let Some(slot) = rules::inventory(e.slot) {
+                let (_,stack) = p.inventory_slots(h).ok_or(())?.into_iter()
+                    .find(|(i,_)|*i==slot).ok_or(())?;
+                let mut moved = stack.clone();
+                if e.button==1 {moved.set_count(1).map_err(|_|())?;}
+                deposit(h,&mut items,&moved,page*rules::PAGE)?;
+                p.set_inventory_slot(h,slot,stack.shrink(moved.count())).map_err(|_|())?;
+            } else {
+                let i = page*rules::PAGE+e.slot as usize;
+                let stack = get(h,&items,i)?.ok_or(())?;
+                let mut moved = stack.clone();
+                if e.button==1 {moved.set_count(1).map_err(|_|())?;}
+                put(h,&mut items,i,stack.shrink(moved.count()))?;
+                p.give_stack(h,moved).map_err(|_|())?;
+            }
+            save(h,p,items)
+        });
+        if committed.is_err() {let _=p.action_bar(h,Text::translate("loli.refused",vec![]));}
+    }
+    if show(h,p,page,Some(window)).is_err() {h.close_menu(e.uuid);}
+}

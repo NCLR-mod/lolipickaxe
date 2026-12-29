@@ -1,0 +1,19 @@
+[package]
+name = "lolipickaxe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+horizon-mod-api = { path = "../../crates/horizon-mod-api" }
+
+[workspace]
+
+[profile.horizon-wasm.package.horizon-mod-vocab]
+codegen-units = 16
+
+[profile.horizon-wasm.package.horizon-mod-api]
+codegen-units = 16

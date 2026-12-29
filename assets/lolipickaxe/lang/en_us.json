@@ -1,0 +1,19 @@
+{
+  "item.lolipickaxe.loli_pickaxe": "Loli Pickaxe · Starfall",
+  "loli.guard": "Carry for protection, flight and recovery",
+  "loli.use": "Use to sweep | Sneak + use air to change mining size",
+  "loli.auto": "Sneak + use block for vault and defense",
+  "loli.vault": "Star Vault  %s / 180",
+  "loli.prev": "Previous page",
+  "loli.next": "Next page",
+  "loli.back10": "Back ten pages",
+  "loli.next10": "Forward ten pages",
+  "loli.enable": "Defense off · Click to enable",
+  "loli.disable": "Defense on · Click to disable",
+  "loli.refused": "No transfer. Check your items, space and held tool.",
+  "loli.mode": "Mine %s×%s×%s  ·  Defense %s",
+  "loli.on": "ON",
+  "loli.off": "OFF",
+  "loli.hit": "Starfall  ·  %s hostiles hit",
+  "loli.mined": "Starfall  ·  %s extra blocks mined"
+}

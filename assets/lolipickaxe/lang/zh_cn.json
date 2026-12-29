@@ -1,0 +1,19 @@
+{
+  "item.lolipickaxe.loli_pickaxe": "氪金萝莉 · 星辉终镐",
+  "loli.guard": "随身护体 · 飞行 · 自动恢复",
+  "loli.use": "右键清怪  |  潜行右键空气切换挖掘范围",
+  "loli.auto": "潜行右键方块打开仓库和自动防卫设置",
+  "loli.vault": "星辉仓库  %s / 180",
+  "loli.prev": "上一页",
+  "loli.next": "下一页",
+  "loli.back10": "前翻十页",
+  "loli.next10": "后翻十页",
+  "loli.enable": "自动防卫已关闭 · 点击开启",
+  "loli.disable": "自动防卫已开启 · 点击关闭",
+  "loli.refused": "未转移物品，请检查空间、物品和手持工具",
+  "loli.mode": "挖掘 %s×%s×%s  ·  防卫 %s",
+  "loli.on": "开",
+  "loli.off": "关",
+  "loli.hit": "星辉清场  ·  命中 %s 个敌对目标",
+  "loli.mined": "星辉挖掘  ·  已额外采集 %s 块"
+}

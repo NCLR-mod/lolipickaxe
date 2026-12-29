@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "SNS",
+    "DPD",
+    " B "
+  ],
+  "key": {
+    "S": "minecraft:nether_star",
+    "N": "minecraft:netherite_ingot",
+    "D": "minecraft:diamond_block",
+    "P": "minecraft:netherite_pickaxe",
+    "B": "minecraft:blaze_rod"
+  },
+  "result": {
+    "id": "lolipickaxe:loli_pickaxe",
+    "count": 1
+  }
+}

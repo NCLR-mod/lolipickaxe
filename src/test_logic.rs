@@ -61,5 +61,7 @@ pub extern "C" fn verify() -> i32 {
         let coords = region(origin,r);
         if coords.last()!=Some(&origin) || coords.into_iter().collect::<std::collections::BTreeSet<_>>().len()!=n {return 19}
     }
+    if !direct_hit(Some(2),2,1,1.) || direct_hit(None,2,1,1.) || direct_hit(Some(2),3,1,1.)
+        || direct_hit(Some(1),1,1,1.) || direct_hit(Some(2),2,1,0.) || direct_hit(Some(2),2,1,f32::NAN) {return 20}
     0
 }

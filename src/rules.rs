@@ -127,3 +127,7 @@ pub fn region(origin: [i32;3], radius: i32) -> Vec<[i32;3]> {
     positions.push(origin);
     positions
 }
+
+pub fn direct_hit(marked: Option<u32>, target: u32, attacker: u32, damage: f32) -> bool {
+    marked==Some(target) && target!=attacker && damage.is_finite() && damage>0.
+}

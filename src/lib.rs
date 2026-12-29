@@ -23,6 +23,9 @@ struct Star {
     recipe_books: Mutex<HashSet<u128>>,
     bonuses: OnceLock<HashMap<&'static str,ItemKey>>,
     protected: Mutex<HashMap<u32,u128>>,
+    // A server-confirmed swing is valid for one target until the next attacker tick.
+    duels: Mutex<HashMap<u32,u32>>,
+    lethal_hits: Mutex<HashMap<u32,u32>>,
     retaliation: Mutex<HashMap<u32,u32>>,
     queue: Mutex<mining::Queue>,
 }
@@ -56,6 +59,8 @@ impl Hooks for Star {
     fn player_tick_post(&self, side: HostSide, e: &mut PlayerTickPostEvent) {
         let HostSide::Server(h) = side else {return};
         let p = e.player;
+        self.duels.lock().unwrap().remove(&p.entity().id());
+        self.lethal_hits.lock().unwrap().remove(&p.entity().id());
         // Unlock the single recipe for new and returning players.
         let uuid = p.uuid();
         if !self.recipe_books.lock().unwrap().contains(&uuid)
@@ -105,8 +110,34 @@ impl Hooks for Star {
         }
         Flow::Continue
     }
+    fn living_damage_pre(&self, _: &mut dyn LevelRandomHost, e: &mut LivingDamagePreEvent<'_>) {
+        if e.kind!="minecraft:player" || e.source.damage_type!="minecraft:player_attack"
+            || e.source.causing!=e.source.direct || e.source.causing<0 {return}
+        let attacker = e.source.causing as u32;
+        let target = e.entity as u32;
+        let marked = self.duels.lock().unwrap().remove(&attacker);
+        if rules::direct_hit(marked,target,attacker,e.container.new_damage())
+            && !self.protected.lock().unwrap().contains_key(&target) {
+            e.container.set_new_damage(1_000_000.);
+            self.lethal_hits.lock().unwrap().insert(attacker,target);
+        }
+    }
+    fn living_death(&self, h: &mut dyn ServerHost, e: &mut LivingDeathEvent<'_>) -> Flow {
+        if e.kind=="minecraft:player" && e.source.damage_type=="minecraft:player_attack"
+            && e.source.causing==e.source.direct && e.source.causing>=0 && !e.cancelled
+            && self.lethal_hits.lock().unwrap().remove(&(e.source.causing as u32))==Some(e.entity)
+            && let Some(at) = h.entity(e.entity).and_then(|ent|ent.position(h))
+            && let Some(level) = h.entity(e.source.causing as u32).and_then(|ent|ent.uuid(h))
+                .and_then(|uuid|h.player(uuid)).and_then(|p|p.level(h)) {
+            let _ = level.strike_lightning(h,at,true);
+        }
+        Flow::Continue
+    }
     fn entity_leave_level(&self, _: &mut dyn ServerHost, e: &mut EntityLeaveLevelEvent<'_>) {
         if e.kind!="minecraft:player" {return}
+        for map in [&self.duels,&self.lethal_hits] {
+            map.lock().unwrap().retain(|a,b|*a!=e.entity && *b!=e.entity);
+        }
         if let Some(uuid) = self.protected.lock().unwrap().remove(&e.entity) {
             self.queue.lock().unwrap().forget(uuid);
         }
@@ -129,7 +160,20 @@ impl Hooks for Star {
     }
     fn attack_entity(&self, h: &mut dyn ServerHost, e: &mut AttackEntityEvent<'_>) -> Flow {
         let Some(p) = h.players().acting_player() else {return Flow::Continue};
+        self.duels.lock().unwrap().remove(&p.entity().id());
         if held(h,p).is_none() {return Flow::Continue}
+        if e.kind=="minecraft:player" {
+            // Let vanilla validate reach, team, PvP and the normal LAN hit.
+            let Some(victim) = h.entity(e.entity as u32).and_then(|ent|ent.uuid(h)).and_then(|uuid|h.player(uuid))
+                else {return Flow::Continue};
+            if p.uuid()!=victim.uuid() && p.can_harm(h,victim)==Some(true)
+                && matches!(p.game_mode(h),Some(GameMode::Survival|GameMode::Adventure|GameMode::Creative))
+                && matches!(victim.game_mode(h),Some(GameMode::Survival|GameMode::Adventure))
+                && !self.protected.lock().unwrap().contains_key(&victim.entity().id()) {
+                self.duels.lock().unwrap().insert(p.entity().id(),victim.entity().id());
+            }
+            return Flow::Continue
+        }
         if let Some(ent) = h.entity(e.entity as u32) {power::strike(h,p,ent);}
         Flow::Cancel
     }

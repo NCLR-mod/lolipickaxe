@@ -174,14 +174,33 @@ impl Hooks for Star {
             }
             return Flow::Continue
         }
-        if let Some(ent) = h.entity(e.entity as u32) {power::strike(h,p,ent);}
+        // Direct melee uses the normal hit path. Never swallow a failed lookup.
+        let Some(ent) = h.entity(e.entity as u32) else {return Flow::Continue};
+        let Some(living) = h.living(ent) else {return Flow::Continue};
+        if !rules::melee(e.kind,living.owner(h).is_some(),matches!(ent.custom_name(h),Ok(Some(_)))) {
+            return Flow::Cancel
+        }
+        Flow::Continue
+    }
+    fn break_block(&self,h:&mut dyn ServerHost,e:&mut BreakBlockEvent<'_>) -> Flow {
+        if e.cancelled {return Flow::Continue}
+        let Some(p) = h.players().acting_player() else {return Flow::Continue};
+        let (Some(tool),Some(level)) = (held(h,p),p.level(h)) else {return Flow::Continue};
+        if !matches!(p.game_mode(h),Some(GameMode::Survival|GameMode::Creative)) {return Flow::Continue}
+        let Some(state) = level.block_state(h,e.pos) else {return Flow::Continue};
+        let id = state.block().id(h);
+        if !rules::can_mine(&id,h.block_states().destroy_speed(state))
+            || (id!="minecraft:spawner" && h.block_entity(level,e.pos).is_some())
+            || p.may_build(h)!=Some(true) || p.may_interact(h,e.pos)!=Some(true) {return Flow::Continue}
+        let uuid = p.uuid();
+        self.queue.lock().unwrap().start(uuid,level,e.pos,tool,rules::TOOLS.len());
         Flow::Cancel
     }
     fn left_click_block(&self, h: &mut dyn ServerHost, e: &mut LeftClickBlockEvent) -> Flow {
         if e.cancelled { return Flow::Continue }
         let Some(p) = h.players().acting_player() else { return Flow::Continue };
         let (Some(tool),Some(level)) = (held(h,p),p.level(h)) else { return Flow::Continue };
-        if p.game_mode(h) != Some(GameMode::Survival) { return Flow::Continue }
+        if !matches!(p.game_mode(h),Some(GameMode::Survival|GameMode::Creative)) { return Flow::Continue }
         let id = e.state.block().id(h);
         if !rules::can_mine(&id,h.block_states().destroy_speed(e.state))
             || h.block_entity(level,e.pos).is_some() && id!="minecraft:spawner"
@@ -189,10 +208,7 @@ impl Hooks for Star {
             return Flow::Continue
         }
         let uuid = p.uuid();
-        let mut queue = self.queue.lock().unwrap();
-        if !queue.busy(uuid) {
-            queue.start(uuid,level,e.pos,tool,rules::TOOLS.len());
-        }
+        self.queue.lock().unwrap().start(uuid,level,e.pos,tool,rules::TOOLS.len());
         Flow::Cancel
     }
     fn block_drops(&self, h: &dyn LevelHost, e: &mut BlockDropsEvent<'_>) -> Flow {
@@ -219,6 +235,17 @@ impl Hooks for Star {
 struct Pick;
 #[mod_api::horizon_part]
 impl ItemPart for Pick {
+    // The host calls this on a confirmed item hit. Keep PvP on the normal damage path.
+    fn hurt_enemy(&self, h: &mut dyn ServerHost, e: &mut HurtEnemyEvent<'_>) {
+        if e.kind=="minecraft:player" || e.stack.item().id(h)!=rules::ID {return}
+        let Some(p) = h.players().acting_player() else {return};
+        let Some(ent) = h.entity(e.entity) else {return};
+        let Some(living) = h.living(ent) else {return};
+        if !rules::melee(e.kind,living.owner(h).is_some(),matches!(ent.custom_name(h),Ok(Some(_))))
+            || !living.health(h).is_some_and(|hp|hp>0.) {return}
+        let source = Some(p.entity());
+        let _ = ent.hurt(h,"minecraft:player_attack",1_000_000.,source,source);
+    }
     fn use_item(&self, side: HostSide, e: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
         control::activate(side,e.player,e.hand,false,e.stack)
     }

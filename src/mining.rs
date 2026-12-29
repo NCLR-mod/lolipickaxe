@@ -162,21 +162,19 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
     let Some(mut job) = q.lock().unwrap().jobs.remove(&uuid) else {return};
     let Some(current) = held(h,p) else {return};
     let tier = rules::TOOLS.len();
-    if p.level(h)!=Some(job.level) || p.game_mode(h)!=Some(GameMode::Survival)
+    if p.level(h)!=Some(job.level) || !matches!(p.game_mode(h),Some(GameMode::Survival|GameMode::Creative))
         || p.may_build(h)!=Some(true) || current!=job.stack
         || !p.entity().eye_position(h).is_some_and(|at| rules::inside(at,
             job.origin.map(|x| f64::from(x)+0.5),rules::SWEEP+1.)) {return}
     // Keep the queue unlocked during world writes and neighbour callbacks.
 
-    let mut collected = Vec::new();
+    let mut collected = Vec::with_capacity(job.todo.len());
     let mode = Mode::read(&job.stack).limited(tier);
     q.lock().unwrap().running.insert(uuid,mode);
-    let mut work = 0;
+    let mut loot = Vec::new();
     let Some(air) = h.block_state_id("minecraft:air") else {q.lock().unwrap().running.remove(&uuid);return};
     let mut furnace = Furnace::new(h,p,job.level);
-    while work < rules::BUDGET {
-        let Some(pos) = job.todo.pop() else {break};
-        work += 1;
+    while let Some(pos) = job.todo.pop() {
         if !job.level.is_loaded(h,pos) {
             if pos==job.origin {job.todo.clear();}
             continue
@@ -189,7 +187,6 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
             "minecraft:water"|"minecraft:lava"|"minecraft:fire"|"minecraft:soul_fire")
             || (id!="minecraft:spawner" && h.block_entity(job.level,pos).is_some())
             || !rules::can_mine(&id,h.block_states().destroy_speed(st)) {continue}
-        work += rules::mining_cost(mode.furnace,mode.collect);
         if p.may_interact(h,pos)!=Some(true) {continue}
         // Roll loot before replacing the state. Never credit a rejected write.
         let Some(mut items) = job.level.block_drops(h,pos,Some(&job.stack),Some(p.entity())).ok().flatten()
@@ -199,24 +196,22 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
                 .and_then(|key|ItemStack::new(key,1)) else {continue};
             items.push(stack);
         }
-        let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
+        let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::SUPPRESS_DROPS;
         if job.level.set_block(h,pos,air,flags).ok()!=Some(true) {continue}
         job.mined += 1;
-        furnace.process(h,job.level,Batch{pos,mode,items},&mut collected);
+        if !items.is_empty() {loot.push(Batch{pos,mode,items});}
     }
     let drops = {
         let mut state = q.lock().unwrap();
         state.running.remove(&uuid);
         state.drops.remove(&uuid).unwrap_or_default()
     };
+    for batch in loot {furnace.process(h,job.level,batch,&mut collected);}
     if !drops.is_empty() {
         for batch in drops {furnace.process(h,job.level,batch,&mut collected);}
     }
     furnace.finish(h,p);
-    deliver(h,p,job.level,job.origin,collected,tier==5 || mode.collect);
-    if job.todo.is_empty() {
-        let _ = p.action_bar(h,Text::translate("loli.mined",vec![Text::literal(job.mined.to_string())]));
-    } else {
-        q.lock().unwrap().jobs.insert(uuid,job);
-    }
+    deliver(h,p,job.level,job.origin,collected,true);
+
+    let _ = p.action_bar(h,Text::translate("loli.mined",vec![Text::literal(job.mined.to_string())]));
 }

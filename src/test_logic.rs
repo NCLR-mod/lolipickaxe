@@ -53,10 +53,10 @@ pub extern "C" fn verify() -> i32 {
     for (i,limit) in [0,1,2,3,5].into_iter().enumerate() {
         if tier(TOOLS[i])!=i+1 || radius_limit(i+1)!=limit {return 16}
     }
-    for (furnace,collect,checks) in [(false,false,48),(true,false,32),(false,true,32),(true,true,24)] {
-        let per_tick = BUDGET.div_ceil(1+mining_cost(furnace,collect));
-        if per_tick!=checks || cube(origin,5).chunks(per_tick).map(|c|c.len()).sum::<usize>()!=1330 {return 18}
-    }
+    if !melee("minecraft:cow",false,false) || !melee("minecraft:zombie",false,false)
+        || melee("minecraft:player",false,false) || melee("minecraft:villager",false,false)
+        || melee("minecraft:wolf",false,false) || melee("mod:pet",true,false)
+        || melee("minecraft:cow",false,true) {return 18}
     for (r,n) in [(0,1),(1,27),(2,125),(3,343),(4,729),(5,1331)] {
         let coords = region(origin,r);
         if coords.last()!=Some(&origin) || coords.into_iter().collect::<std::collections::BTreeSet<_>>().len()!=n {return 19}

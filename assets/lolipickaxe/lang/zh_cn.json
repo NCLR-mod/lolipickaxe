@@ -27,7 +27,7 @@
   "loli.on": "开",
   "loli.off": "关",
   "loli.hit": "星辉清场  ·  命中 %s 个敌对目标",
-  "loli.mined": "星辉挖掘  ·  已额外采集 %s 块",
+  "loli.mined": "星辉采集 · 共 %s 块",
   "item.lolipickaxe.starter_pickaxe": "初星镐",
   "loli.stage1": "1/5  ·  单格采矿 · 消耗耐久",
   "loli.next_tier1": "升级材料 · 钻石、绿宝石块、金块、青金石块",

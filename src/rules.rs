@@ -7,13 +7,6 @@ pub fn can_mine(id: &str, speed: Option<f32>) -> bool {
 pub const MAX_RADIUS: i32 = 5;
 pub const SWEEP: f64 = 1024.0;
 pub const GUARD: f64 = 5.0;
-pub const BUDGET: usize = 96;
-
-// Empty cells cost only a probe. A successful break also dispatches nested
-// hooks and needs more headroom when recipes or storage are enabled.
-pub fn mining_cost(furnace: bool, collect: bool) -> usize {
-    1 + furnace as usize + collect as usize
-}
 pub const PAGE: usize = 45;
 pub const PAGES: usize = 180;
 pub const CAPACITY: usize = PAGE*PAGES;
@@ -130,4 +123,14 @@ pub fn region(origin: [i32;3], radius: i32) -> Vec<[i32;3]> {
 
 pub fn direct_hit(marked: Option<u32>, target: u32, attacker: u32, damage: f32) -> bool {
     marked==Some(target) && target!=attacker && damage.is_finite() && damage>0.
+}
+
+// Only a deliberate hit can target ordinary animals. Never pass pets or villagers
+// into the high damage path. Area skills keep their separate hostile-only filter.
+pub fn melee(id: &str, owned: bool, named: bool) -> bool {
+    !owned && !named && !matches!(id,
+        "minecraft:player" | "minecraft:villager" | "minecraft:wandering_trader" |
+        "minecraft:armor_stand" | "minecraft:allay" | "minecraft:wolf" | "minecraft:cat" |
+        "minecraft:parrot" | "minecraft:horse" | "minecraft:donkey" | "minecraft:mule" |
+        "minecraft:llama" | "minecraft:camel" | "minecraft:happy_ghast")
 }

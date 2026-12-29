@@ -1,7 +1,7 @@
 id = "lolipickaxe"
 name = "氪金萝莉 · 星辉终镐"
-version = "0.2.2"
-description = "五阶成长镐，逐步解锁范围挖掘、熔炼与仓库。满级后获得随身护体、飞行、恢复，主手清怪、自动防卫和多档立方体挖掘。清场仅攻击无主、未命名的敌对怪物。"
+version = "0.3.0"
+description = "满级氪金萝莉，静默范围采集，掉落直接收纳。清场仅攻击敌对怪物。"
 authors = ["NCLR community"]
 api = "0.2"
 side = "both"
@@ -9,5 +9,5 @@ capabilities = ["registries"]
 wasm_memory_mib = 128
 
 [wasm]
-sha512 = "21269b0c854e81fee9d1042a24d163cb67a49750a6694990de6f481ea654cc6eb7c4a5ad44ec8e49a9448e7ba4b9c9ef6393cd6f53d8375412c7694d6f651c5f"
+sha512 = "e42311729f3fd68cc5b338ccf3c838891d84b7d29594fb80a6e928a838b5fb7c7f541f11773ff5071c2d9d5f6ba6f7ab75759c0b85fd57628aed048e2dc5e1c1"
 toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

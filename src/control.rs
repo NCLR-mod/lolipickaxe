@@ -53,7 +53,7 @@ impl Mode {
             guard: flag("lolipickaxe:guard",false),
             amplify: false,
             furnace: flag("lolipickaxe:furnace",true),
-            collect: flag("lolipickaxe:collect",true),
+            collect: true,
             dry: flag("lolipickaxe:dry",false),
             counter: flag("lolipickaxe:counter",true),
             guard_range: match d.get(&"lolipickaxe:range".into()) {
@@ -98,7 +98,7 @@ pub fn activate(side: HostSide, uuid: u128, hand: Hand, block: bool, tool: &Item
     let HostSide::Server(h) = side else {return Some(InteractionResult::Success)};
     let p = h.player(uuid)?;
     if p.game_mode(h) == Some(GameMode::Spectator) {return None}
-    let mut stack = mining_tool(h,p)?;
+    let mut stack = held(h,p)?;
     let id = stack.item().id(h);
     let tier = rules::tier(&id);
     let sneaking = p.entity().is_crouching(h) == Some(true);

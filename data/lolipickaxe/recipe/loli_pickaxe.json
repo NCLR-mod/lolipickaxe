@@ -12,7 +12,7 @@
     "D": "minecraft:diamond_block",
     "B": "minecraft:dragon_breath",
     "A": "minecraft:end_crystal",
-    "P": "lolipickaxe:astral_pickaxe"
+    "P": "minecraft:netherite_pickaxe"
   },
   "result": {
     "id": "lolipickaxe:loli_pickaxe",

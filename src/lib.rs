@@ -49,17 +49,17 @@ impl Hooks for Star {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let _ = self.bonuses.set(rules::BONUSES.iter().map(|&(_,id)|(id,r.item_key(id))).collect());
         let keys: Vec<_> = rules::TOOLS.iter().map(|id| r.item_key(id)).collect();
-        for &key in &keys {r.item_part(key, Pick);}
+        // Older saves may still contain the retired IDs. Only the final pick has active hooks.
+        r.item_part(*keys.last().unwrap(), Pick);
         let _ = self.tools.set(keys);
     }
     fn player_tick_post(&self, side: HostSide, e: &mut PlayerTickPostEvent) {
         let HostSide::Server(h) = side else {return};
         let p = e.player;
-        // Each shaped recipe has the same resource ID as its output.
-        // Run before inventory checks so empty-handed players get the whole route.
+        // Unlock the single recipe for new and returning players.
         let uuid = p.uuid();
         if !self.recipe_books.lock().unwrap().contains(&uuid)
-            && p.award_recipes(h,&rules::TOOLS).is_some() {
+            && p.award_recipes(h,&[rules::ID]).is_some() {
             self.recipe_books.lock().unwrap().insert(uuid);
         }
         mining::flush(&self.queue,h,p);
@@ -134,27 +134,22 @@ impl Hooks for Star {
         Flow::Cancel
     }
     fn left_click_block(&self, h: &mut dyn ServerHost, e: &mut LeftClickBlockEvent) -> Flow {
-        if e.cancelled || e.state.block().id(h) != rules::BEDROCK { return Flow::Continue }
+        if e.cancelled { return Flow::Continue }
         let Some(p) = h.players().acting_player() else { return Flow::Continue };
         let (Some(tool),Some(level)) = (held(h,p),p.level(h)) else { return Flow::Continue };
         if p.game_mode(h) != Some(GameMode::Survival) { return Flow::Continue }
-        if let Some(drop) = mining::bedrock(h,p,level,e.pos) {
-            mining::deliver(h,p,level,e.pos,vec![drop],Mode::read(&tool).collect);
-            let tier = rules::tier(&tool.item().id(h));
-            self.queue.lock().unwrap().start(p.uuid(),level,e.pos,tool,tier);
+        let id = e.state.block().id(h);
+        if !rules::can_mine(&id,h.block_states().destroy_speed(e.state))
+            || h.block_entity(level,e.pos).is_some() && id!="minecraft:spawner"
+            || p.may_build(h)!=Some(true) || p.may_interact(h,e.pos)!=Some(true) {
+            return Flow::Continue
+        }
+        let uuid = p.uuid();
+        let mut queue = self.queue.lock().unwrap();
+        if !queue.busy(uuid) {
+            queue.start(uuid,level,e.pos,tool,rules::TOOLS.len());
         }
         Flow::Cancel
-    }
-    fn player_destroyed_block(&self, h: &mut dyn ServerHost, e: &mut PlayerDestroyedBlockEvent) {
-        let Some(p) = h.players().acting_player() else {return};
-        if p.game_mode(h)!=Some(GameMode::Survival) || e.block_entity.is_some() {return}
-        // Area breaks trigger this hook recursively. Skip equipment and NBT reads.
-        let uuid = p.uuid();
-        if self.queue.lock().unwrap().busy(uuid) {return}
-        if let (Some(tool),Some(level)) = (mining_tool(h,p),p.level(h)) {
-            let tier = rules::tier(&tool.item().id(h));
-            self.queue.lock().unwrap().start(p.uuid(),level,e.pos,tool,tier);
-        }
     }
     fn block_drops(&self, h: &dyn LevelHost, e: &mut BlockDropsEvent<'_>) -> Flow {
         let Some(uuid) = e.breaker else {return Flow::Continue};
@@ -164,11 +159,11 @@ impl Hooks for Star {
         let Some(tool) = e.tool else {return Flow::Continue};
         let Some(index) = self.tools.get().and_then(|keys|keys.iter().position(|k|*k==tool.item())) else {return Flow::Continue};
         let tier = index+1;
-        if tier < 3 {return Flow::Continue}
+        if tier != rules::TOOLS.len() {return Flow::Continue}
         let block = h.state_block(e.state);
         if e.block_entity.is_some() && block!=Some("minecraft:spawner") {return Flow::Continue}
         let pos = [e.pos.x,e.pos.y,e.pos.z];
-        if tier==rules::TOOLS.len() && let Some(bonus) = block.and_then(rules::bonus)
+        if let Some(bonus) = block.and_then(rules::bonus)
             .and_then(|id|self.bonuses.get()?.get(id))
             .and_then(|key|ItemStack::new(*key,1)) {
             e.drops.push(ItemDrop::new(bonus,pos.map(|n|f64::from(n)+0.5),[0.;3],10));

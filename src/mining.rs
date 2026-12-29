@@ -31,8 +31,8 @@ impl Queue {
     pub fn start(&mut self, p: u128, level: LevelRef, origin: [i32;3], stack: ItemStack, tier: usize) {
         if self.busy(p) {return}
         let radius = Mode::read(&stack).limited(tier).radius;
-        if radius == 0 {return}
-        self.jobs.insert(p,Task { level,origin,stack,todo:rules::cube(origin,radius),mined:0 });
+        let todo = rules::region(origin,radius);
+        self.jobs.insert(p,Task { level,origin,stack,todo,mined:0 });
     }
     pub fn collect(&mut self, p: u128, pos: [i32;3], tool: &ItemStack, tier: usize, drops: &mut Vec<ItemDrop>) {
         if drops.is_empty() {return}
@@ -45,18 +45,6 @@ impl Queue {
     }
 }
 
-// PlayerRef::destroy_block refuses bedrock. Only substitute its missing loot
-// after the server confirms that the target was removed.
-pub fn bedrock(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, pos: [i32;3]) -> Option<ItemStack> {
-    if p.game_mode(h) != Some(GameMode::Survival) || p.level(h) != Some(level) || held(h,p).is_none()
-        || p.may_build(h) != Some(true) || p.may_interact(h,pos) != Some(true)
-        || !level.is_loaded(h,pos) || level.block_state(h,pos)?.block().id(h) != rules::BEDROCK {
-        return None
-    }
-    let stack = ItemStack::new(h.item_key(&Identifier::parse(rules::BEDROCK).ok()?)?,1)?;
-    level.destroy_block(h,pos,false,None,false).ok()??;
-    Some(stack)
-}
 
 struct Batch {
     pos: [i32;3],
@@ -172,43 +160,49 @@ pub fn deliver(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, origin: [i
 pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
     let uuid = p.uuid();
     let Some(mut job) = q.lock().unwrap().jobs.remove(&uuid) else {return};
-    let Some(current) = mining_tool(h,p) else {return};
-    let tier = rules::tier(&job.stack.item().id(h));
-    // The center break can debit durability after the break hook snapshots the pick.
-    if tier==2 {job.stack.set_damage(current.damage());}
+    let Some(current) = held(h,p) else {return};
+    let tier = rules::TOOLS.len();
     if p.level(h)!=Some(job.level) || p.game_mode(h)!=Some(GameMode::Survival)
         || p.may_build(h)!=Some(true) || current!=job.stack
         || !p.entity().eye_position(h).is_some_and(|at| rules::inside(at,
             job.origin.map(|x| f64::from(x)+0.5),rules::SWEEP+1.)) {return}
-    // Do not hold the lock while the host dispatches nested break/drop hooks.
+    // Keep the queue unlocked during world writes and neighbour callbacks.
 
     let mut collected = Vec::new();
     let mode = Mode::read(&job.stack).limited(tier);
     q.lock().unwrap().running.insert(uuid,mode);
     let mut work = 0;
+    let Some(air) = h.block_state_id("minecraft:air") else {q.lock().unwrap().running.remove(&uuid);return};
+    let mut furnace = Furnace::new(h,p,job.level);
     while work < rules::BUDGET {
-        if tier==2 && mining_tool(h,p).is_none_or(|v|v.item()!=job.stack.item()) {
-            job.todo.clear();
-            break
-        }
         let Some(pos) = job.todo.pop() else {break};
         work += 1;
-        if !job.level.is_loaded(h,pos) {continue}
+        if !job.level.is_loaded(h,pos) {
+            if pos==job.origin {job.todo.clear();}
+            continue
+        }
+        if pos!=job.origin && job.mined==0 {job.todo.clear();break}
         let Some(st) = job.level.block_state(h,pos) else {continue};
-        if mode.dry && h.state_fluid_state(st).is_some_and(|fluid|fluid.amount>0) {continue}
+        if pos!=job.origin && mode.dry && h.state_fluid_state(st).is_some_and(|fluid|fluid.amount>0) {continue}
         let id = st.block().id(h);
         if matches!(id.as_str(),"minecraft:air"|"minecraft:cave_air"|"minecraft:void_air"|
             "minecraft:water"|"minecraft:lava"|"minecraft:fire"|"minecraft:soul_fire")
             || (id!="minecraft:spawner" && h.block_entity(job.level,pos).is_some())
             || !rules::can_mine(&id,h.block_states().destroy_speed(st)) {continue}
         work += rules::mining_cost(mode.furnace,mode.collect);
-        if id == rules::BEDROCK {
-            if tier<5 {continue}
-            if let Some(drop) = bedrock(h,p,job.level,pos) {
-                collected.push(drop);
-                job.mined += 1;
-            }
-        } else if p.destroy_block(h,pos,false) {job.mined += 1;}
+        if p.may_interact(h,pos)!=Some(true) {continue}
+        // Roll loot before replacing the state. Never credit a rejected write.
+        let Some(mut items) = job.level.block_drops(h,pos,Some(&job.stack),Some(p.entity())).ok().flatten()
+            else {continue};
+        if let Some(extra) = rules::bonus(&id).or_else(|| (id==rules::BEDROCK).then_some(rules::BEDROCK)) {
+            let Some(stack) = Identifier::parse(extra).ok().and_then(|id|h.item_key(&id))
+                .and_then(|key|ItemStack::new(key,1)) else {continue};
+            items.push(stack);
+        }
+        let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
+        if job.level.set_block(h,pos,air,flags).ok()!=Some(true) {continue}
+        job.mined += 1;
+        furnace.process(h,job.level,Batch{pos,mode,items},&mut collected);
     }
     let drops = {
         let mut state = q.lock().unwrap();
@@ -216,11 +210,10 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
         state.drops.remove(&uuid).unwrap_or_default()
     };
     if !drops.is_empty() {
-        let mut furnace = Furnace::new(h,p,job.level);
         for batch in drops {furnace.process(h,job.level,batch,&mut collected);}
-        furnace.finish(h,p);
     }
-    deliver(h,p,job.level,job.origin,collected,mode.collect);
+    furnace.finish(h,p);
+    deliver(h,p,job.level,job.origin,collected,tier==5 || mode.collect);
     if job.todo.is_empty() {
         let _ = p.action_bar(h,Text::translate("loli.mined",vec![Text::literal(job.mined.to_string())]));
     } else {

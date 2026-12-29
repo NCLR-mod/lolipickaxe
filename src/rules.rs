@@ -7,7 +7,7 @@ pub fn can_mine(id: &str, speed: Option<f32>) -> bool {
 pub const MAX_RADIUS: i32 = 5;
 pub const SWEEP: f64 = 1024.0;
 pub const GUARD: f64 = 5.0;
-pub const BUDGET: usize = 48;
+pub const BUDGET: usize = 96;
 
 // Empty cells cost only a probe. A successful break also dispatches nested
 // hooks and needs more headroom when recipes or storage are enabled.
@@ -119,4 +119,11 @@ pub fn radius_limit(tier: usize) -> i32 {
         5 => MAX_RADIUS,
         _ => 0,
     }
+}
+
+// pop() processes the clicked position before any neighbours.
+pub fn region(origin: [i32;3], radius: i32) -> Vec<[i32;3]> {
+    let mut positions = cube(origin,radius);
+    positions.push(origin);
+    positions
 }

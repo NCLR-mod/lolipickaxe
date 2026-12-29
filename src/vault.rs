@@ -138,7 +138,7 @@ fn button(h: &dyn Host, id: &str, key: &str) -> Option<ItemStack> {
 }
 
 fn show(h: &mut dyn ServerHost, p: PlayerRef, page: usize, window: Option<i32>) -> ResultOf<()> {
-    let tool = mining_tool(h,p).ok_or(())?;
+    let tool = held(h,p).ok_or(())?;
     let tier = rules::tier(&tool.item().id(h));
     if tier<4 {return Err(())}
     let mode = Mode::read(&tool).limited(tier);
@@ -150,7 +150,6 @@ fn show(h: &mut dyn ServerHost, p: PlayerRef, page: usize, window: Option<i32>) 
     if page>0 {grid[45]=button(h,"minecraft:arrow","loli.prev");}
     if page>9 {grid[46]=button(h,"minecraft:spectral_arrow","loli.back10");}
     grid[47]=button(h,"minecraft:furnace",if mode.furnace {"loli.hot"} else {"loli.cold"});
-    grid[48]=button(h,"minecraft:hopper",if mode.collect {"loli.store"} else {"loli.scatter"});
     grid[50]=button(h,"minecraft:water_bucket",if mode.dry {"loli.dry"} else {"loli.wet"});
     grid[51]=button(h,"minecraft:shield",if mode.counter {"loli.counter"} else {"loli.peace"});
     grid[49]=button(h,if mode.guard {"minecraft:lime_dye"} else {"minecraft:gray_dye"},
@@ -181,7 +180,7 @@ pub fn click(h: &mut dyn ServerHost, e: &MenuClickedEvent) {
     let Some((window,page)) = OPEN.lock().unwrap().get(&e.uuid).copied() else {return};
     if window!=e.window || h.menu(e.uuid,window).is_none() {return}
     let Some(p) = h.player(e.uuid) else {return};
-    let Some(mut tool) = mining_tool(h,p) else {h.close_menu(e.uuid);return};
+    let Some(mut tool) = held(h,p) else {h.close_menu(e.uuid);return};
     let tier = rules::tier(&tool.item().id(h));
     if tier<4 || (tier==4 && matches!(e.slot,49|51)) {h.close_menu(e.uuid);return}
     if !matches!(e.mode,0|1) || !matches!(e.button,0|1)
@@ -208,7 +207,7 @@ pub fn click(h: &mut dyn ServerHost, e: &MenuClickedEvent) {
         let mut mode = Mode::read(&tool);
         match e.slot {
             47 => mode.furnace = !mode.furnace,
-            48 => mode.collect = !mode.collect,
+            48 => return,
             49 if e.button==1 => mode.guard_range = (mode.guard_range+1)%11,
             49 => mode.guard = !mode.guard,
             50 => mode.dry = !mode.dry,

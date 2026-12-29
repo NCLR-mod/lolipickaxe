@@ -45,7 +45,7 @@ fn put(h: &dyn Host, items: &mut Compound, i: usize, stack: Option<ItemStack>) -
 
 // Work on an uncommitted copy. Only report success after the entire batch fits.
 fn deposit(h: &dyn Host, items: &mut Compound, stack: &ItemStack, start: usize) -> ResultOf<()> {
-    if stack.item().id(h)==rules::ID {return Err(())}
+    if rules::tier(&stack.item().id(h))>0 {return Err(())}
     let max = h.max_stack_size(stack.item()).filter(|n|*n>0).ok_or(())?;
     let mut left = stack.count();
     let mut empty = None;
@@ -92,7 +92,10 @@ fn button(h: &dyn Host, id: &str, key: &str) -> Option<ItemStack> {
 }
 
 fn show(h: &mut dyn ServerHost, p: PlayerRef, page: usize, window: Option<i32>) -> ResultOf<()> {
-    let mode = Mode::read(&held(h,p).ok_or(())?);
+    let tool = mining_tool(h,p).ok_or(())?;
+    let tier = rules::tier(&tool.item().id(h));
+    if tier<4 {return Err(())}
+    let mode = Mode::read(&tool).limited(tier);
     let items = read(h,p)?;
     let mut grid = vec![None;54];
     for (i,icon) in grid[..rules::PAGE].iter_mut().enumerate() {
@@ -106,6 +109,7 @@ fn show(h: &mut dyn ServerHost, p: PlayerRef, page: usize, window: Option<i32>) 
     grid[51]=button(h,"minecraft:shield",if mode.counter {"loli.counter"} else {"loli.peace"});
     grid[49]=button(h,if mode.guard {"minecraft:lime_dye"} else {"minecraft:gray_dye"},
         if mode.guard {"loli.disable"} else {"loli.enable"});
+    if tier<5 {grid[49]=None; grid[51]=None;}
     if page+10<rules::PAGES {grid[52]=button(h,"minecraft:spectral_arrow","loli.next10");}
     if page+1<rules::PAGES {grid[53]=button(h,"minecraft:arrow","loli.next");}
     let title = Text::translate("loli.vault",vec![Text::literal((page+1).to_string())]);
@@ -131,7 +135,9 @@ pub fn click(h: &mut dyn ServerHost, e: &MenuClickedEvent) {
     let Some((window,page)) = OPEN.lock().unwrap().get(&e.uuid).copied() else {return};
     if window!=e.window || h.menu(e.uuid,window).is_none() {return}
     let Some(p) = h.player(e.uuid) else {return};
-    let Some(mut tool) = held(h,p) else {h.close_menu(e.uuid);return};
+    let Some(mut tool) = mining_tool(h,p) else {h.close_menu(e.uuid);return};
+    let tier = rules::tier(&tool.item().id(h));
+    if tier<4 || (tier==4 && matches!(e.slot,49|51)) {h.close_menu(e.uuid);return}
     if !matches!(e.mode,0|1) || !matches!(e.button,0|1)
         || !matches!(p.game_mode(h),Some(GameMode::Survival|GameMode::Adventure|GameMode::Creative)) {return}
     if let Some(next) = rules::turn_page(page,e.slot) {

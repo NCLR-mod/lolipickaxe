@@ -24,9 +24,9 @@ impl Queue {
         self.running.remove(&uuid);
         self.drops.remove(&uuid);
     }
-    pub fn start(&mut self, p: u128, level: LevelRef, origin: [i32;3], stack: ItemStack) {
+    pub fn start(&mut self, p: u128, level: LevelRef, origin: [i32;3], stack: ItemStack, tier: usize) {
         if self.running.contains(&p) || self.jobs.contains_key(&p) {return}
-        let radius = Mode::read(&stack).radius;
+        let radius = Mode::read(&stack).limited(tier).radius;
         if radius == 0 {return}
         self.jobs.insert(p,Task { level,origin,stack,todo:rules::cube(origin,radius),mined:0 });
     }
@@ -88,7 +88,7 @@ fn process(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, batch: Batch, 
             else {out.push(stack);continue};
         seed = seed.wrapping_add(0x9e3779b97f4a7c15);
         let Some((units,mut left)) = rules::furnace_yield(
-            stack.count(),result.count(),rules::furnace_roll(seed),max
+            stack.count(),result.count(),rules::furnace_roll(seed,batch.mode.amplify),max
         ) else {out.push(stack);continue};
         let start = out.len();
         while left>0 {
@@ -111,7 +111,7 @@ pub fn deliver(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, origin: [i
     if drops.is_empty() {return}
     let mut drops = drops;
     if collect {
-        let excluded = held(h,p).map(|tool|control::exclusions(&tool)).unwrap_or_default();
+        let excluded = mining_tool(h,p).map(|tool|control::exclusions(&tool)).unwrap_or_default();
         if !excluded.is_empty() {
             drops.retain(|stack| {
                 let id = stack.item().id(h);
@@ -131,15 +131,23 @@ pub fn deliver(h: &mut dyn ServerHost, p: PlayerRef, level: LevelRef, origin: [i
 pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
     let uuid = p.uuid();
     let Some(mut job) = q.lock().unwrap().jobs.remove(&uuid) else {return};
+    let Some(current) = mining_tool(h,p) else {return};
+    let tier = rules::tier(&job.stack.item().id(h));
+    // The center break can debit durability after the break hook snapshots the pick.
+    if tier==2 {job.stack.set_damage(current.damage());}
     if p.level(h)!=Some(job.level) || p.game_mode(h)!=Some(GameMode::Survival)
-        || p.may_build(h)!=Some(true) || held(h,p).as_ref()!=Some(&job.stack)
+        || p.may_build(h)!=Some(true) || current!=job.stack
         || !p.entity().eye_position(h).is_some_and(|at| rules::inside(at,
             job.origin.map(|x| f64::from(x)+0.5),rules::SWEEP+1.)) {return}
     // Do not hold the lock while the host dispatches nested break/drop hooks.
     q.lock().unwrap().running.insert(uuid);
     let mut collected = Vec::new();
-    let mode = Mode::read(&job.stack);
+    let mode = Mode::read(&job.stack).limited(tier);
     for _ in 0..rules::BUDGET {
+        if tier==2 && mining_tool(h,p).is_none_or(|v|v.item()!=job.stack.item()) {
+            job.todo.clear();
+            break
+        }
         let Some(pos) = job.todo.pop() else {break};
         if !job.level.is_loaded(h,pos) {continue}
         let Some(st) = job.level.block_state(h,pos) else {continue};
@@ -150,6 +158,7 @@ pub fn run(q: &Mutex<Queue>, h: &mut dyn ServerHost, p: PlayerRef) {
             || (id!="minecraft:spawner" && h.block_entity(job.level,pos).is_some())
             || !rules::can_mine(&id,h.block_states().destroy_speed(st)) {continue}
         if id == rules::BEDROCK {
+            if tier<5 {continue}
             if let Some(drop) = bedrock(h,p,job.level,pos) {
                 collected.push(drop);
                 job.mined += 1;

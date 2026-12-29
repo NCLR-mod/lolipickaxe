@@ -1,5 +1,11 @@
 {
   "title": "itemGroup.lolipickaxe.main",
   "icon": "lolipickaxe:loli_pickaxe",
-  "items": ["lolipickaxe:loli_pickaxe"]
+  "items": [
+    "lolipickaxe:starter_pickaxe",
+    "lolipickaxe:emerald_pickaxe",
+    "lolipickaxe:inferno_pickaxe",
+    "lolipickaxe:astral_pickaxe",
+    "lolipickaxe:loli_pickaxe"
+  ]
 }

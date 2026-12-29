@@ -86,8 +86,31 @@ pub fn furnace_yield(count: u32, per_unit: u32, roll: u32, limit: u32) -> Option
     Some((units,total))
 }
 
-pub fn furnace_roll(mut seed: u64) -> u32 {
+pub fn furnace_roll(mut seed: u64, amplify: bool) -> u32 {
+    if !amplify {return 1}
     seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     seed = (seed ^ (seed >> 27)).wrapping_mul(0x94d049bb133111eb);
     ((seed ^ (seed >> 31)) % 34).max(1) as u32
+}
+
+pub const TOOLS: [&str;5] = [
+    "lolipickaxe:starter_pickaxe",
+    "lolipickaxe:emerald_pickaxe",
+    "lolipickaxe:inferno_pickaxe",
+    "lolipickaxe:astral_pickaxe",
+    ID,
+];
+
+pub fn tier(id: &str) -> usize {
+    TOOLS.iter().position(|&key|key==id).map_or(0,|i|i+1)
+}
+
+pub fn radius_limit(tier: usize) -> i32 {
+    match tier {
+        2 => 1,
+        3 => 2,
+        4 => 3,
+        5 => MAX_RADIUS,
+        _ => 0,
+    }
 }

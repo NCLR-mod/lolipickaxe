@@ -27,5 +27,18 @@
   "loli.on": "开",
   "loli.off": "关",
   "loli.hit": "星辉清场  ·  命中 %s 个敌对目标",
-  "loli.mined": "星辉挖掘  ·  已额外采集 %s 块"
+  "loli.mined": "星辉挖掘  ·  已额外采集 %s 块",
+  "item.lolipickaxe.starter_pickaxe": "初星镐",
+  "loli.stage1": "1/5  ·  单格采矿 · 消耗耐久",
+  "loli.next_tier1": "升级材料 · 钻石、绿宝石块、金块、青金石块",
+  "item.lolipickaxe.emerald_pickaxe": "翠星镐",
+  "loli.stage2": "2/5  ·  最大 3×3×3 · 潜行右键空气切换 · 消耗耐久",
+  "loli.next_tier2": "升级材料 · 烈焰棒、下界合金锭、熔炉、岩浆膏",
+  "item.lolipickaxe.inferno_pickaxe": "熔星镐",
+  "loli.stage3": "3/5  ·  最大 5×5×5 · 自动熔炼 · 不耗耐久",
+  "loli.next_tier3": "升级材料 · 末影箱、潜影壳、紫珀块、末地烛",
+  "item.lolipickaxe.astral_pickaxe": "星仓镐",
+  "loli.stage4": "4/5  ·  最大 7×7×7 · 潜行右键方块打开仓库",
+  "loli.next_tier4": "升级材料 · 下界之星、下界合金块、钻石块、龙息、末地水晶",
+  "loli.stage5": "5/5  ·  满阶 · 11×11×11 · 时运 32"
 }

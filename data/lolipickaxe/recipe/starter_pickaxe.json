@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "IRI",
+    "DPD",
+    " B "
+  ],
+  "key": {
+    "I": "minecraft:iron_block",
+    "R": "minecraft:redstone_block",
+    "D": "minecraft:diamond",
+    "P": "minecraft:iron_pickaxe",
+    "B": "minecraft:blaze_powder"
+  },
+  "result": {
+    "id": "lolipickaxe:starter_pickaxe",
+    "count": 1
+  }
+}

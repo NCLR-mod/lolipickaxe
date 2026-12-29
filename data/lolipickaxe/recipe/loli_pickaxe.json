@@ -4,14 +4,15 @@
   "pattern": [
     "SNS",
     "DPD",
-    " B "
+    "BAB"
   ],
   "key": {
     "S": "minecraft:nether_star",
-    "N": "minecraft:netherite_ingot",
+    "N": "minecraft:netherite_block",
     "D": "minecraft:diamond_block",
-    "P": "minecraft:netherite_pickaxe",
-    "B": "minecraft:blaze_rod"
+    "B": "minecraft:dragon_breath",
+    "A": "minecraft:end_crystal",
+    "P": "lolipickaxe:astral_pickaxe"
   },
   "result": {
     "id": "lolipickaxe:loli_pickaxe",

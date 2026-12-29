@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "BNB",
+    "FPF",
+    "MNM"
+  ],
+  "key": {
+    "B": "minecraft:blaze_rod",
+    "N": "minecraft:netherite_ingot",
+    "F": "minecraft:furnace",
+    "M": "minecraft:magma_cream",
+    "P": "lolipickaxe:emerald_pickaxe"
+  },
+  "result": {
+    "id": "lolipickaxe:inferno_pickaxe",
+    "count": 1
+  }
+}

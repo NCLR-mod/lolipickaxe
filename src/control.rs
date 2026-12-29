@@ -5,6 +5,7 @@ pub struct Mode {
     pub radius: i32,
     pub guard: bool,
     pub furnace: bool,
+    pub amplify: bool,
     pub collect: bool,
     pub dry: bool,
     pub guard_range: i32,
@@ -28,7 +29,7 @@ pub fn toggle_filter(tool: &mut ItemStack, id: &str) -> Option<bool> {
     let mut ids = exclusions(tool);
     let excluded = ids.remove(&id.into()).is_none();
     if excluded {
-        if ids.len()>=81 || id==rules::ID {return None}
+        if ids.len()>=81 || rules::tier(id)>0 {return None}
         ids.insert(id.into(),Tag::Int(1));
     }
     let mut d = data(tool);
@@ -50,6 +51,7 @@ impl Mode {
         Self {
             radius,
             guard: flag("lolipickaxe:guard",false),
+            amplify: false,
             furnace: flag("lolipickaxe:furnace",true),
             collect: flag("lolipickaxe:collect",true),
             dry: flag("lolipickaxe:dry",false),
@@ -59,6 +61,15 @@ impl Mode {
                 _ => rules::GUARD as i32,
             },
         }
+    }
+    pub fn limited(mut self, tier: usize) -> Self {
+        self.radius = self.radius.clamp(0,rules::radius_limit(tier));
+        self.furnace &= tier>=3;
+        self.amplify = tier==rules::TOOLS.len();
+        self.collect &= tier>=4;
+        self.guard &= tier==5;
+        self.counter &= tier==5;
+        self
     }
     pub fn save(self, stack: &mut ItemStack) -> bool {
         let mut d = data(stack);
@@ -78,32 +89,40 @@ impl Mode {
     }
 }
 
-pub fn activate(side: HostSide, uuid: u128, hand: Hand, block: bool) -> Option<InteractionResult> {
+pub fn activate(side: HostSide, uuid: u128, hand: Hand, block: bool, tool: &ItemStack) -> Option<InteractionResult> {
     if hand != Hand::Main {return None}
+    if let HostSide::Client(h) = &side {
+        let tier = rules::tier(&tool.item().id(*h));
+        if tier<2 || (block && tier<4) {return None}
+    }
     let HostSide::Server(h) = side else {return Some(InteractionResult::Success)};
     let p = h.player(uuid)?;
     if p.game_mode(h) == Some(GameMode::Spectator) {return None}
-    let mut stack = held(h,p)?;
-    if p.item_cooldown_percent(h,rules::ID).unwrap_or(0.) > 0. {
+    let mut stack = mining_tool(h,p)?;
+    let id = stack.item().id(h);
+    let tier = rules::tier(&id);
+    let sneaking = p.entity().is_crouching(h) == Some(true);
+    if tier<2 || (!sneaking && tier<5) || (block && tier<4) {return None}
+    if p.item_cooldown_percent(h,&id).unwrap_or(0.) > 0. {
         return Some(InteractionResult::Consume)
     }
-    let msg = if p.entity().is_crouching(h) == Some(true) {
-        let mut mode = Mode::read(&stack);
+    let msg = if sneaking {
+        let mut mode = Mode::read(&stack).limited(tier);
         if block {
             if vault::open(h,p).is_err() {
                 let _ = p.action_bar(h,Text::translate("loli.refused",vec![]));
             }
             return Some(InteractionResult::Consume)
         }
-        mode.radius = (mode.radius+1) % (rules::MAX_RADIUS+1);
+        mode.radius = (mode.radius+1) % (rules::radius_limit(tier)+1);
         let l = h.living(p.entity())?;
         if !mode.save(&mut stack) || !l.set_hand_item(h,hand,Some(stack)).unwrap_or(false) {
             return Some(InteractionResult::Fail)
         }
-        let _ = p.set_item_cooldown(h,rules::ID,5);
+        let _ = p.set_item_cooldown(h,&id,5);
         mode.label()
     } else {
-        let _ = p.set_item_cooldown(h,rules::ID,20);
+        let _ = p.set_item_cooldown(h,&id,20);
         let count = power::sweep(h,p,rules::SWEEP);
         Text::translate("loli.hit",vec![Text::literal(count.to_string())])
     };

@@ -32,7 +32,8 @@ pub extern "C" fn verify() -> i32 {
         || bonus("minecraft:ancient_debris")!=Some("minecraft:netherite_block")
         || bonus("minecraft:diamond_block").is_some() || bonus("other:coal_ore").is_some()
         || bonus("minecraft:nether_gold_ore").is_some() {return 9}
-    let rolls:std::collections::BTreeSet<_>=(0..4096).map(furnace_roll).collect();
+    let rolls:std::collections::BTreeSet<_>=(0..4096).map(|s|furnace_roll(s,true)).collect();
+    if (0..4096).any(|s|furnace_roll(s,false)!=1) {return 17}
     if rolls!=(1..=33).collect() {return 13}
     if furnace_yield(64,1,33,64)!=Some((2112,2112))
         || furnace_yield(4,2,3,16)!=Some((12,24))
@@ -48,5 +49,9 @@ pub extern "C" fn verify() -> i32 {
     if !can_mine("minecraft:bedrock",Some(-1.)) || !can_mine("minecraft:bedrock",None)
         || can_mine("minecraft:barrier",Some(-1.)) || can_mine("minecraft:end_portal_frame",Some(-1.))
         || can_mine("test:bedrock",Some(-1.)) || !can_mine("minecraft:stone",Some(1.5)) {return 12}
+    if tier("minecraft:iron_pickaxe")!=0 || tier(ID)!=5 || radius_limit(0)!=0 {return 15}
+    for (i,limit) in [0,1,2,3,5].into_iter().enumerate() {
+        if tier(TOOLS[i])!=i+1 || radius_limit(i+1)!=limit {return 16}
+    }
     0
 }

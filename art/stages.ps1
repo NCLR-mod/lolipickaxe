@@ -1,4 +1,6 @@
 # Draw a separate faceted crystal for each stage, with one pip per rank.
+param([switch]$LegacyArt)
+if (!$LegacyArt) {throw 'Legacy artwork only. Pass -LegacyArt to recreate previous textures.'}
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $folder = "$PSScriptRoot/../assets/lolipickaxe/textures/item"

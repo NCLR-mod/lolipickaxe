@@ -53,5 +53,9 @@ pub extern "C" fn verify() -> i32 {
     for (i,limit) in [0,1,2,3,5].into_iter().enumerate() {
         if tier(TOOLS[i])!=i+1 || radius_limit(i+1)!=limit {return 16}
     }
+    for (furnace,collect,checks) in [(false,false,24),(true,false,16),(false,true,16),(true,true,12)] {
+        let per_tick = BUDGET.div_ceil(1+mining_cost(furnace,collect));
+        if per_tick!=checks || cube(origin,5).chunks(per_tick).map(|c|c.len()).sum::<usize>()!=1330 {return 18}
+    }
     0
 }

@@ -8,6 +8,12 @@ pub const MAX_RADIUS: i32 = 5;
 pub const SWEEP: f64 = 1024.0;
 pub const GUARD: f64 = 5.0;
 pub const BUDGET: usize = 48;
+
+// Empty cells cost only a probe. A successful break also dispatches nested
+// hooks and needs more headroom when recipes or storage are enabled.
+pub fn mining_cost(furnace: bool, collect: bool) -> usize {
+    1 + furnace as usize + collect as usize
+}
 pub const PAGE: usize = 45;
 pub const PAGES: usize = 180;
 pub const CAPACITY: usize = PAGE*PAGES;

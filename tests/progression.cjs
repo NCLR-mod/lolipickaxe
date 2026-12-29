@@ -35,3 +35,11 @@ for (const [index, name] of order.entries()) {
     }
 }
 console.log('PASS: five linked recipes, one previous pick per upgrade, creative order, durability, fortune, models and translations');
+const crypto = require('node:crypto');
+for (const name of order.slice(0,4)) {
+    const file = path.join(root,assets,'textures/item/'+name+'.png');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
+        '7873ceef555488d5ea08b54ecd29dc05d96a55a918f915d1011bfa14d0aa1e82');
+    assert.equal(json(assets+'/models/item/'+name+'.json').parent,'minecraft:item/generated');
+}
+console.log('PASS: all four lower tiers match the reference PNG and flat item model');

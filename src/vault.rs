@@ -71,17 +71,63 @@ fn deposit(h: &dyn Host, items: &mut Compound, stack: &ItemStack, start: usize) 
 pub fn gather(h: &mut dyn ServerHost, p: PlayerRef, drops: &[ItemStack]) -> ResultOf<()> {
     if drops.is_empty() {return Ok(())}
     if OPEN.lock().unwrap().contains_key(&p.uuid()) {return Err(())}
-    let mut items = read(h,p)?;
-    let mut pending = Vec::<ItemStack>::new();
-    for s in drops {
-        let max = h.max_stack_size(s.item()).ok_or(())?;
-        if let Some(old) = pending.iter_mut().find(|v| v.is_stackable_with(s)
-            && v.count().saturating_add(s.count())<=max) {
-            old.grow(s.count()).map_err(|_|())?;
-        } else {pending.push(s.clone())}
+    // Take one snapshot, then walk occupied slots only once for the whole batch.
+    // No player data is written until every stack has a destination.
+    let mut root = p.persistent_data(h).ok_or(())?;
+    let take = |data: &mut Compound, key: &str| match data.remove(&key.into()) {
+        Some(Tag::Compound(value)) => Ok(value),
+        None => Ok(Compound::default()),
+        _ => Err(()),
+    };
+    let mut saved = take(&mut root,"PlayerPersisted")?;
+    let mut items = take(&mut saved,SAVE)?;
+    let mut pending: Vec<(&ItemStack,u32,u32)> = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    for stack in drops {
+        if let Some((_,count,_)) = pending.iter_mut().find(|(s,_,_)|s.is_stackable_with(stack)) {
+            *count = count.checked_add(stack.count()).ok_or(())?;
+        } else {
+            let id = stack.item().id(h);
+            if rules::tier(&id)>0 {return Err(())}
+            ids.insert(id);
+            let limit = h.max_stack_size(stack.item()).filter(|v|*v>0).ok_or(())?;
+            pending.push((stack,stack.count(),limit));
+        }
     }
-    for stack in pending { deposit(h,&mut items,&stack,0)?; }
-    save(h,p,items)
+    let mut empty = Vec::new();
+    for i in 0..rules::CAPACITY {
+        // Skip unrelated slots before decoding their components through the host.
+        if let Some(Tag::Compound(nbt)) = items.get(&i.to_string().as_str().into())
+            && let Some(Tag::String(name)) = nbt.get(&"id".into())
+            && !ids.contains::<str>(&name.to_string_lossy()) {continue}
+        let Some(mut old) = get(h,&items,i)? else {
+            empty.push(i);
+            if pending.iter().map(|(_,count,max)|count.div_ceil(*max) as usize).sum::<usize>() <= empty.len() {
+                break
+            }
+            continue
+        };
+        let Some((_,count,max)) = pending.iter_mut().find(|(stack,left,limit)|
+            *left>0 && old.count()<*limit && old.is_stackable_with(stack)) else {continue};
+        let moved = (*max-old.count()).min(*count);
+        old.grow(moved).map_err(|_|())?;
+        put(h,&mut items,i,Some(old))?;
+        *count -= moved;
+        if pending.iter().all(|(_,n,_)|*n==0) {break}
+    }
+    let mut free = empty.into_iter();
+    for (stack,mut count,max) in pending {
+        while count>0 {
+            let mut extra = stack.clone();
+            let amount = max.min(count);
+            extra.set_count(amount).map_err(|_|())?;
+            put(h,&mut items,free.next().ok_or(())?,Some(extra))?;
+            count -= amount;
+        }
+    }
+    saved.insert(SAVE.into(),Tag::Compound(items));
+    root.insert("PlayerPersisted".into(),Tag::Compound(saved));
+    p.set_persistent_data(h,root).map_err(|_|())
 }
 
 fn button(h: &dyn Host, id: &str, key: &str) -> Option<ItemStack> {

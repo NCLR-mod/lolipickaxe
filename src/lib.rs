@@ -148,6 +148,9 @@ impl Hooks for Star {
     fn player_destroyed_block(&self, h: &mut dyn ServerHost, e: &mut PlayerDestroyedBlockEvent) {
         let Some(p) = h.players().acting_player() else {return};
         if p.game_mode(h)!=Some(GameMode::Survival) || e.block_entity.is_some() {return}
+        // Area breaks trigger this hook recursively. Skip equipment and NBT reads.
+        let uuid = p.uuid();
+        if self.queue.lock().unwrap().busy(uuid) {return}
         if let (Some(tool),Some(level)) = (mining_tool(h,p),p.level(h)) {
             let tier = rules::tier(&tool.item().id(h));
             self.queue.lock().unwrap().start(p.uuid(),level,e.pos,tool,tier);
@@ -170,7 +173,7 @@ impl Hooks for Star {
             .and_then(|key|ItemStack::new(*key,1)) {
             e.drops.push(ItemDrop::new(bonus,pos.map(|n|f64::from(n)+0.5),[0.;3],10));
         }
-        self.queue.lock().unwrap().collect(uuid,pos,Mode::read(tool).limited(tier),e.drops);
+        self.queue.lock().unwrap().collect(uuid,pos,tool,tier,e.drops);
         Flow::Continue
     }
 }
